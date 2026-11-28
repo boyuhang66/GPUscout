@@ -1,5 +1,31 @@
 set(CMAKE_INCLUDE_CURRENT_DIR ON)
 
+find_package(rocm-core 7.1.0 CONFIG REQUIRED)
+# Check the profiler separately because it can be installed outside the ROCm stack.
+find_program(ROCPROF_COMPUTE_EXECUTABLE NAMES rocprof-compute REQUIRED)
+
+execute_process(
+    COMMAND "${ROCPROF_COMPUTE_EXECUTABLE}" --version
+    RESULT_VARIABLE profiler_status
+    OUTPUT_VARIABLE profiler_stdout
+    ERROR_VARIABLE profiler_stderr
+)
+set(profiler_output "${profiler_stdout}\n${profiler_stderr}")
+
+# Extract the numeric version from the CLI output, e.g. "version: 3.3.0".
+string(REGEX MATCH "[Vv]ersion:[ \t]*([0-9]+\\.[0-9]+\\.[0-9]+)"
+    profiler_version_match "${profiler_output}")
+set(profiler_version "${CMAKE_MATCH_1}")
+
+# GPUscout passes three-part metric IDs, such as 15.2.5, to profile -b.
+if(NOT "${profiler_status}" STREQUAL "0"
+   OR NOT profiler_version_match
+   OR profiler_version VERSION_LESS "3.3.0")
+    message(FATAL_ERROR
+        "GPUscout AMD requires rocprof-compute >= 3.3.0. "
+        "Checked ${ROCPROF_COMPUTE_EXECUTABLE}:\n${profiler_output}")
+endif()
+
 add_executable(parser_amdgcn_register_spilling parser_amdgcn_register_spilling.cpp)
 add_executable(parser_amdgcn_restrict parser_amdgcn_restrict.cpp)
 add_executable(parser_amdgcn_vectorized_load parser_amdgcn_vectorized_load.cpp)

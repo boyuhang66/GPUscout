@@ -267,26 +267,6 @@ if [ "$dry_run" = false ]; then
     17.3.4
     17.6.10 #17.5.10
   )
-  # Map requested metrics to their corresponding hardware blocks for rocprof-compute versions that do not support metric-ID filtering.
-  declare -A _metric_profile_block=(
-    [7.2.4]="SQ"
-    [10.1.6]="SQ"
-    [10.2.14]="SQ"
-    [11.2.5]="SQ"
-    [12.1.0]="SQ"
-    [12.1.1]="SQ"
-    [12.1.3]="SQ"
-    [12.2.5]="SQ"
-    [15.2.5]="TA"
-    [15.3.0]="TA"
-    [16.3.3]="TCP"
-    [16.3.5]="TCP"
-    [17.2.7]="TCC"
-    [17.3.1]="TCC"
-    [17.3.4]="TCC"
-    [17.6.10]="TCC"
-  )
-
   declare -A kernel_metrics=()
   _add_kernel_metric()
   {
@@ -350,61 +330,6 @@ echo "==========================================================================
   if [ "$amd_metrics_required" = true ]; then
     echo "==== Collecting kernel profiling data"
     start_metrics=$(date +%s.%N)
-    profile_help=$(rocprof-compute profile --help 2>&1)
-    # Determine whether the current rocprof-compute version supports filtering directly by metric IDs or only by hardware blocks.
-    if printf '%s\n' "$profile_help" | grep -Eqi 'metric([[:space:]]+|-)id'; then
-      metric_id_filter_supported=true
-      echo "AMD profile filter mode: metric IDs"
-    else
-      metric_id_filter_supported=false
-      echo "AMD profile filter mode: hardware blocks"
-    fi
-
-    #### Build rocprof-compute profile filter arguments ####
-    _build_profile_filter_arguments()
-    {
-      local -a requested_metrics=("$@")
-      profile_filter_arguments=()
-      # filter by metric ID
-      if [ "$metric_id_filter_supported" = true ]; then
-        profile_filter_arguments=(
-          -b
-          "${requested_metrics[@]}"
-        )
-      # filter by metric block
-      else
-        local -a profile_blocks=()
-        local metric_id
-        local block
-        for metric_id in "${requested_metrics[@]}"; do
-          block="${_metric_profile_block[$metric_id]:-}"
-          if [ -z "$block" ]; then
-            echo "ERROR: No AMD hardware block mapping for metric ID $metric_id" >&2
-            return 1
-          fi
-          if ! array_contains "$block" "${profile_blocks[@]}"; then
-            profile_blocks+=("$block")
-          fi
-        done
-        profile_filter_arguments=(
-          -b
-          "${profile_blocks[@]}"
-        )
-      fi
-    }
-
-    # Determine if the current version of rocprof-compute produces legacy analyze output (version 3.0.0) or newer output formats.
-    rocprof_compute_version_output=$(rocprof-compute --version 2>&1)
-    case "$rocprof_compute_version_output" in
-        *"rocprofiler-compute version: 3.0.0"*)
-            legacy_analyze_output=true
-            ;;
-        *)
-            legacy_analyze_output=false
-            ;;
-    esac
-    printf 'Use legacy analyze output: %s\n' "$legacy_analyze_output"
-
     rm -rf workloads
     rm -rf metrics/workloads
     declare -A kernel_profile_name=()
@@ -418,10 +343,6 @@ echo "==========================================================================
         continue
       fi
       read -r -a current_kernel_metrics <<< "$metrics_string"
-      if ! _build_profile_filter_arguments  "${current_kernel_metrics[@]}"; then
-        exit 1
-      fi
-
       profile_name="${executable_filename}_candidate_${profile_index}"
       kernel_profile_name["$kernel"]="$profile_name"
 
@@ -435,7 +356,7 @@ echo "==========================================================================
       echo "Kernel analyses: ${kernel_analyses[$kernel]}"
       echo "Metrics: ${current_kernel_metrics[*]}"
       # creating profiling data
-      if ! rocprof-compute profile --name "$profile_name" -k "$kernel_filter" --no-roof --quiet "${profile_filter_arguments[@]}" -- "$executable" "$args"; then
+      if ! rocprof-compute profile --name "$profile_name" -k "$kernel_filter" --no-roof --quiet -b "${current_kernel_metrics[@]}" -- "$executable" "$args"; then
         echo "ERROR: Metric profiling failed for kernel: $kernel" >&2
         exit 1
       fi
@@ -473,16 +394,9 @@ echo "==========================================================================
           -n per_kernel
           -k 0
         )
-        if [ "$legacy_analyze_output" = true ]; then
-          if ! rocprof-compute "${analyze_arguments[@]}" > "${output_file}.txt"; then
-            echo "ERROR: Metric analysis failed for kernel: $kernel" >&2
-            exit 1
-          fi
-        else
-          if ! rocprof-compute "${analyze_arguments[@]}" --output-name "$output_file" --output-format txt > /dev/null; then
-            echo "ERROR: Metric analysis failed for kernel: $kernel" >&2
-            exit 1
-          fi
+        if ! rocprof-compute "${analyze_arguments[@]}" --output-name "$output_file" --output-format txt > /dev/null; then
+          echo "ERROR: Metric analysis failed for kernel: $kernel" >&2
+          exit 1
         fi
       done
       cd .. || exit
@@ -590,10 +504,6 @@ echo "==========================================================================
   #     -n per_kernel
   #     -k "$kernel_number"
   #   )
-  #   if [ "$legacy_analyze_output" = true ]; then
-  #     # rocprofiler-compute 3.0.0 prints the report to stdout.
-  #     rocprof-compute "${analyze_arguments[@]}" > "${output_file}.txt"
-  #   else
   #     # Newer versions can create and name the text report themselves.
   #     rocprof-compute "${analyze_arguments[@]}" --output-name "$output_file" --output-format txt > /dev/null
   #   fi
