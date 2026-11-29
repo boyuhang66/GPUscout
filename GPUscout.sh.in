@@ -31,7 +31,6 @@ usage() {
       echo "  --sm_count : (Nvidia) Can be used to specify the number of streaming multiprocessors of the current GPU, as this will be used in calculations (default: 16)"
       # TODO Add if wanted for AMD
     fi
-    # echo "  -j | --json : Save a JSON-formatted version of the output (Needed for the use of GPUscout-GUI)"
     echo "  --no-json : Disable final JSON output.(Needed for the use of GPUscout-GUI, enabled by default)"
     echo "  --no-data-flow-graph : Disable additional data-flow graph metrics (enabled by default)."  
     echo "  -p | --performance : Use a separate thread for each analysis"
@@ -42,9 +41,10 @@ usage() {
       echo "              register_spilling,use_restrict,vectorization,global_atomics,"
       echo "              warp_divergence,use_texture,use_shared,datatype_conversion,deadlock_detection."
       echo "              If omitted, analyses will be selected automatically based on static detection results."
-      echo "  --nsys-hotspot-kernels [num] : Run Nsight Systems, parse hotspot kernels, and use top kernels to filter the statically detected candidate kernels for profiling."
+      echo "  --nsys-hotspot-kernels [num] : (NVIDIA) Run Nsight Systems, parse hotspot kernels, and use top kernels to filter the statically detected candidate kernels for profiling."
       echo "                                 Default num is 10 when not specified. Cannot be used with --kernels."
     else 
+      # The option to choose kernel(--kernels) and identify hotspot kernels are missing on AMD side
       echo "  --analysis : (AMD) Comma-separated analysis IDs to run. Valid IDs: "
       echo "              register_spilling,restrict,vectorized_load,atomic_instruction,"
       echo "              wavefront_divergence,shared_memory,datatype_conversion,deadlock_detection."
