@@ -74,12 +74,14 @@ int main(int argc, char **argv) {
             continue;
 
         filename = filename.substr(0, filename.length() - 5); // cut .json
+        // Use the GUI's analysis key for shared memory.
+        const std::string analysis_name = filename == "shared_memory" ? "use_shared" : filename;
         std::ifstream analysis_file(path);
         if (analysis_file.is_open()) {
-            result["analyses"][filename] = json::parse(analysis_file);
+            result["analyses"][analysis_name] = json::parse(analysis_file);
 
             // Add kernel mangled and demangled kernel names if not already present
-            for (auto& kernel : result["analyses"][filename].items()) {
+            for (auto& kernel : result["analyses"][analysis_name].items()) {
                 if (!result["kernels"].contains(kernel.key())) {
                     result["kernels"][kernel.key()] = get_demangled_kernel(kernel.key(), "c++filt");
                 }
