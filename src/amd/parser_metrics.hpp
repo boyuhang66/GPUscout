@@ -12,103 +12,89 @@
 #include "../utilities/json.hpp"
 #include "amdgcn_instructions.hpp"
 #include "../utilities/helper.hpp"
+#include "../utilities/metric_helpers.hpp"
 #include "amd_helper.hpp"
+#include <algorithm>
+#include <cmath>
+#include <locale>
+#include <sstream>
+#include <string_view>
 
 using json = nlohmann::json;
 namespace fs = std::filesystem;
 
 // Used for matching the individual metrics line
-std::regex line_pattern(std::string id)
-{
-    /*
-    * ╒═════════════╤════════════════════════╤═══════════╤═══════════╤═══════════╤═══════════════════╕
-    * │ Metric_ID   │ Metric                 │       Avg │       Min │       Max │ Unit              │
-    * ╞═════════════╪════════════════════════╪═══════════╪═══════════╪═══════════╪═══════════════════╡
-    * │ 7.2.4       │ Dependency Wait Cycles │ 672972.00 │ 672972.00 │ 672972.00 │ Cycles per kernel │
-    * ╘═════════════╧════════════════════════╧═══════════╧═══════════╧═══════════╧═══════════════════╛
-    */
-    return std::regex(
-        "^│"                                     // left border
-        "\\s*"                                      // whitespaces after border
-        + id +                                      // id=7.2.4
-        "\\s*│"                                     // whitespaces after id
-        "\\s*([\\/\\s\\w\\.\\(\\)\\-]+)\\s*│"       // Metric type e.g Dependency Wait Cycles
-        "\\s*([\\/\\s\\w\\.\\(\\)\\-]+)\\s*│"
-        "(?:\\s*([\\/\\s\\w\\.\\(\\)\\-]+)\\s*│)?"
-        "(?:\\s*([\\/\\s\\w\\.\\(\\)\\-]+)\\s*│)?"
-        "(?:\\s*([\\/\\s\\w\\.\\(\\)\\-]+)\\s*│)?"
-        "(?:\\s*([\\/\\s\\w\\.\\(\\)\\-]+)\\s*│)?"
-        "(?:\\s*([\\/\\s\\w\\.\\(\\)\\-]+)\\s*│)?"
-    );
-}
-
+// std::regex line_pattern(std::string id)
+// {
+//     
+//     return std::regex(
+//         "^│"                                     // left border
+//         "\\s*"                                      // whitespaces after border
+//         + id +                                      // id=7.2.4
+//         "\\s*│"                                     // whitespaces after id
+//         "\\s*([\\/\\s\\w\\.\\(\\)\\-]+)\\s*│"       // Metric type e.g Dependency Wait Cycles
+//         "\\s*([\\/\\s\\w\\.\\(\\)\\-]+)\\s*│"
+//         "(?:\\s*([\\/\\s\\w\\.\\(\\)\\-]+)\\s*│)?"
+//         "(?:\\s*([\\/\\s\\w\\.\\(\\)\\-]+)\\s*│)?"
+//         "(?:\\s*([\\/\\s\\w\\.\\(\\)\\-]+)\\s*│)?"
+//         "(?:\\s*([\\/\\s\\w\\.\\(\\)\\-]+)\\s*│)?"
+//         "(?:\\s*([\\/\\s\\w\\.\\(\\)\\-]+)\\s*│)?"
+//     );
+// }
+using metric_helpers::Metric;
 
 /// @brief metric data to collect from rocprofiler compute
 struct mtc
 {
-    double ID_7_2_4;
-    double ID_10_1_6;
-    double ID_10_2_14;
-    double ID_11_2_5;
-    double ID_12_1_0;
-    double ID_12_1_1;
-    double ID_12_1_3;
-    double ID_12_2_5;
-    double ID_15_2_5; // ID_15_1_9;
-    double ID_15_3_0; // ID_15_1_13;
-    double ID_16_3_3;
-    double ID_16_3_5;
-    double ID_17_2_7;
-    double ID_17_3_1;
-    double ID_17_3_4;
-    double ID_17_6_10; // ID_17_5_10;
+    std::unordered_map<std::string, double> values;
+
+    Metric get(const std::string &id) const
+    {
+        const auto it = values.find(id);
+        return it == values.end() ? std::nullopt : Metric{it->second};
+    }
 };
 
-// Defines which metrics are stored in the json result
-NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(mtc,
-    ID_7_2_4,
-    ID_10_1_6,
-    ID_10_2_14,
-    ID_11_2_5,
-    ID_12_1_0,
-    ID_12_1_1,
-    ID_12_1_3,
-    ID_12_2_5,
-    ID_15_2_5,// ID_15_1_9,
-    ID_15_3_0,// ID_15_1_13,
-    ID_16_3_3,
-    ID_16_3_5,
-    ID_17_2_7,
-    ID_17_3_1,
-    ID_17_3_4,
-    ID_17_6_10//ID_17_5_10
-)
-
 //！ Parse metric values safely and handle non-numeric values such as "N/A" to avoid std::stod exceptions.
-static inline double parse_metric_value(const std::string& value_str)
+inline Metric parse_metric_value(const std::string& value_str)
 {
-    if (value_str.empty() || value_str.find("N/A") != std::string::npos)
-    {
-        return 0.0;
-    }
-
     std::string cleaned = value_str;
-
-    // Remove thousands separators if rocprof-compute prints them.
     cleaned.erase(std::remove(cleaned.begin(), cleaned.end(), ','), cleaned.end());
 
-    try
-    {
-        return std::stod(cleaned);
-    }
-    catch (const std::invalid_argument&)
-    {
-        return 0.0;
-    }
-    catch (const std::out_of_range&)
-    {
-        return 0.0;
-    }
+    std::istringstream input(cleaned);
+    input.imbue(std::locale::classic());
+
+    double value;
+    if (!(input >> value))
+        return std::nullopt;
+
+    input >> std::ws;
+    if (!input.eof())
+        return std::nullopt;
+
+    return metric_helpers::finite(value);
+}
+
+inline json export_amd_metrics(const mtc &metrics);
+
+/*
+ * ROCm Compute Profiler text reports put the metric ID, name, and Avg first.
+ * ╒═════════════╤════════════════════════╤═══════════╤═══════════╤═══════════╤═══════════════════╕
+ * │ Metric_ID   │ Metric                 │       Avg │       Min │       Max │ Unit              │
+ * ╞═════════════╪════════════════════════╪═══════════╪═══════════╪═══════════╪═══════════════════╡
+ * │ 7.2.4       │ Dependency Wait Cycles │ 672972.00 │ 672972.00 │ 672972.00 │ Cycles per kernel │
+ * ╘═════════════╧════════════════════════╧═══════════╧═══════════╧═══════════╧═══════════════════╛
+ */
+inline void parse_metric_row(const std::string &line, mtc &metrics)
+{
+    static const std::regex row(R"(^\s*│\s*([0-9]+\.[0-9]+\.[0-9]+)\s*│.*?│(.*?)│)");
+
+    std::smatch match;
+    if (!std::regex_search(line, match, row))
+        return;
+
+    if (const auto value = parse_metric_value(match[2].str()))
+        metrics.values.insert_or_assign(match[1].str(), *value);
 }
 
 /// @brief  parse the metric file generated by rocprofiler compute
@@ -139,7 +125,7 @@ std::unordered_map<std::string, mtc> parser_metrics(const std::string &dir, cons
 
             if (std::regex_match(filename, file_match, file_pattern)) 
 	        {
-                mtc mtc_obj = {0}; // zero initialized to prevent undefined behaviour
+                mtc mtc_obj;
                 std::string krn_name;
                 bool krn_name_set = false;
                 std::ifstream file(entry.path());
@@ -151,6 +137,9 @@ std::unordered_map<std::string, mtc> parser_metrics(const std::string &dir, cons
                     // Iterate through file
                     while (std::getline(file, line)) 
 		            {
+                        // Metrics parsing
+                        parse_metric_row(line, mtc_obj);
+
 			            std::smatch line_match;
                         // Kernel name parsing - only needed once per metrics file
                         if (krn_name_set == false) {
@@ -185,88 +174,17 @@ std::unordered_map<std::string, mtc> parser_metrics(const std::string &dir, cons
                             }
                         }
 
-
-                        // Metrics parsing
-                        if(std::regex_search(line, line_match, line_pattern("7\\.2\\.4")))
-                        {
-                            mtc_obj.ID_7_2_4 = parse_metric_value(line_match[2].str());
-                        }
-                        if(std::regex_search(line, line_match, line_pattern("10\\.1\\.6")))
-                        {
-                            mtc_obj.ID_10_1_6 = parse_metric_value(line_match[2].str());
-                        }
-                        if(std::regex_search(line, line_match, line_pattern("10\\.2\\.14")))
-                        {
-                            mtc_obj.ID_10_2_14 = parse_metric_value(line_match[2].str());
-                        }
-                        if(std::regex_search(line, line_match, line_pattern("11\\.2\\.5")))
-                        {
-                            mtc_obj.ID_11_2_5 = parse_metric_value(line_match[2].str());
-                        }
-                        if(std::regex_search(line, line_match, line_pattern("12\\.1\\.0")))
-                        {
-                            mtc_obj.ID_12_1_0 = parse_metric_value(line_match[2].str());
-                        }
-                        if(std::regex_search(line, line_match, line_pattern("12\\.1\\.1")))
-                        {
-                            mtc_obj.ID_12_1_1 = parse_metric_value(line_match[2].str());
-                        }
-                        if(std::regex_search(line, line_match, line_pattern("12\\.1\\.3")))
-                        {
-                            mtc_obj.ID_12_1_3 = parse_metric_value(line_match[2].str());
-                        }
-                        if(std::regex_search(line, line_match, line_pattern("12\\.2\\.5")))
-                        {
-                            mtc_obj.ID_12_2_5 = parse_metric_value(line_match[2].str());
-                        }
-                        // if(std::regex_search(line, line_match, line_pattern("15\\.1\\.9")))
-                        // {
-                        //     mtc_obj.ID_15_1_9 = parse_metric_value(line_match[2].str());
-                        // }
-                        // if(std::regex_search(line, line_match, line_pattern("15\\.1\\.13")))
-                        // {
-                        //     mtc_obj.ID_15_1_13 = parse_metric_value(line_match[2].str());
-                        // }
-                        if(std::regex_search(line, line_match, line_pattern("15\\.2\\.5")))
-                        {
-                            mtc_obj.ID_15_2_5 = parse_metric_value(line_match[2].str());
-                        }
-                        if(std::regex_search(line, line_match, line_pattern("15\\.3\\.0")))
-                        {
-                            mtc_obj.ID_15_3_0 = parse_metric_value(line_match[2].str());
-                        }
-                        if(std::regex_search(line, line_match, line_pattern("16\\.3\\.3")))
-                        {
-                            mtc_obj.ID_16_3_3 = parse_metric_value(line_match[2].str());
-                        }
-                        if(std::regex_search(line, line_match, line_pattern("16\\.3\\.5")))
-                        {
-                            mtc_obj.ID_16_3_5 = parse_metric_value(line_match[2].str());
-                        }
-                        if(std::regex_search(line, line_match, line_pattern("17\\.2\\.7")))
-                        {
-                            mtc_obj.ID_17_2_7 = parse_metric_value(line_match[2].str());
-                        }
-                        if(std::regex_search(line, line_match, line_pattern("17\\.3\\.1")))
-                        {
-                            mtc_obj.ID_17_3_1 = parse_metric_value(line_match[2].str());
-                        }
-                        if(std::regex_search(line, line_match, line_pattern("17\\.3\\.4")))
-                        {
-                            mtc_obj.ID_17_3_4 = parse_metric_value(line_match[2].str());
-                        }
-                        // if(std::regex_search(line, line_match, line_pattern("17\\.5\\.10")))
-                        // {
-                        //     mtc_obj.ID_17_5_10 = parse_metric_value(line_match[2].str());
-                        // }
-                        if(std::regex_search(line, line_match, line_pattern("17\\.6\\.10")))
-                        {
-                            mtc_obj.ID_17_6_10 = parse_metric_value(line_match[2].str());
-                        }
                     }
                     file.close();
 
-                    mtc_map[krn_name] = mtc_obj;
+                    if (krn_name_set && !krn_name.empty())
+                    {
+                        mtc_map[krn_name] = std::move(mtc_obj);
+                    }
+                    else
+                    {
+                        std::cerr << "Warning: Could not match a kernel name in " << filename << '\n';
+                    }
                 }
                 else
                 {
@@ -278,72 +196,81 @@ std::unordered_map<std::string, mtc> parser_metrics(const std::string &dir, cons
     return mtc_map;
 }
 
-json total_memory_flow(const std::unordered_map<std::string, mtc> &all_metrics/*, int total_SM*/) {
-    // TODO select the to be included metrics for the total memory flow metrics
-    return {
-        {"general", {
-            {"total_instructions", all_metrics}, // TODO update with real metrics
-            //{"l2_queries", total_l2_queries},
-            //{"l2_cache_hit_perc", all_metrics.metrics_list.lts__t_sector_hit_rate},
-            //{"loads_l2_cache_hit_perc", all_metrics.metrics_list.lts__t_sector_op_read_hit_rate},
-            ////{"stores_l2_cache_hit_perc", all_metrics.metrics_list.lts__t_sector_op_write_hit_rate},
-            //{"loads_l2_to_dram_bytes", loads_l2_to_dram_bytes},
-            //{"stores_l2_to_dram_bytes", stores_l2_to_dram_bytes},
-        }},
-        /*
-        {"global", {
-            {"instructions", all_metrics.metrics_list.sm__sass_inst_executed_op_global_ld + all_metrics.metrics_list.sm__sass_inst_executed_op_global_st},
-            {"bytes_per_instruction", global_data_per_instr_bytes},
-
-            {"loads_instructions", all_metrics.metrics_list.sm__sass_inst_executed_op_global_ld},
-            {"loads_to_l1_bytes", 32 * all_metrics.metrics_list.l1tex__t_sectors_pipe_lsu_mem_global_op_ld},
-            {"loads_l1_cache_hit_perc", all_metrics.metrics_list.l1tex__t_sector_pipe_lsu_mem_global_op_ld_hit_rate},
-            {"loads_l1_to_l2_bytes", global_loads_l1_to_l2_bytes},
-
-            {"stores_instructions", all_metrics.metrics_list.sm__sass_inst_executed_op_global_st},
-            {"stores_to_l1_bytes", 32 * all_metrics.metrics_list.l1tex__t_sectors_pipe_lsu_mem_global_op_st},
-            {"stores_l1_cache_hit_perc", all_metrics.metrics_list.l1tex__t_sector_pipe_lsu_mem_global_op_st_hit_rate},
-            {"stores_l1_to_l2_bytes", global_stores_l1_to_l2_bytes},
-
-            {"atomic_to_l1_bytes", global_atomics_to_l1_bytes},
-            {"atomic_l1_cache_hit_perc", global_atomics_l1_cache_hit_perc},
-            {"atomics_l1_to_l2_bytes", global_atomics_l1_to_l2_bytes},
-            {"atomics_l2_cache_hit_perc", global_atomics_l2_cache_hit_perc},
-            {"atomics_l2_to_dram_bytes", global_atomics_l2_to_dram_bytes},
-        }},
-        {"local", {
-            {"instructions", all_metrics.metrics_list.sm__sass_inst_executed_op_local_ld + all_metrics.metrics_list.sm__sass_inst_executed_op_local_st},
-            {"l2_queries_perc", l2_queries_lmem_percent},
-
-            {"loads_instructions", all_metrics.metrics_list.sm__sass_inst_executed_op_local_ld},
-            {"loads_to_l1_bytes", 32 * all_metrics.metrics_list.l1tex__t_sectors_pipe_lsu_mem_local_op_ld},
-            {"loads_l1_cache_hit_perc", all_metrics.metrics_list.l1tex__t_sector_pipe_lsu_mem_local_op_ld_hit_rate},
-            {"loads_l1_to_l2_bytes", local_loads_l1_to_l2_bytes},
-
-            {"stores_instructions", all_metrics.metrics_list.sm__sass_inst_executed_op_local_st},
-            {"stores_to_l1_bytes", 32 * all_metrics.metrics_list.l1tex__t_sectors_pipe_lsu_mem_local_op_st},
-            {"stores_l1_cache_hit_perc", all_metrics.metrics_list.l1tex__t_sector_pipe_lsu_mem_local_op_st_hit_rate},
-            {"stores_l1_to_l2_bytes", local_stores_l1_to_l2_bytes},
-        }},
-        {"shared", {
-            {"instructions", all_metrics.metrics_list.sm__sass_inst_executed_op_shared_ld + all_metrics.metrics_list.sm__sass_inst_executed_op_shared_st},
-
-            {"loads_instructions", all_metrics.metrics_list.sm__sass_inst_executed_op_shared_ld},
-            {"loads_efficiency_perc", all_metrics.metrics_list.smsp__sass_average_data_bytes_per_wavefront_mem_shared_op_ld},
-            {"loads_bank_conflict", shared_bank_conflict},
-
-            {"stores_instructions", all_metrics.metrics_list.sm__sass_inst_executed_op_shared_st},
-            {"ldgsts_instructions", all_metrics.metrics_list.smsp__inst_executed_op_ldgsts}
-        }},
-        {"texture", {
-            {"instructions", all_metrics.metrics_list.sm__sass_inst_executed_op_texture},
-            {"loads_to_l1_bytes", all_metrics.metrics_list.l1tex__t_sectors_pipe_tex_mem_texture},
-            {"loads_l1_cache_hit_perc", all_metrics.metrics_list.l1tex__t_sector_pipe_tex_mem_texture_op_tex_hit_rate},
-            {"loads_l1_to_l2_bytes", texture_loads_l1_to_l2_bytes},
-            {"loads_l2_to_dram_bytes", texture_loads_l2_to_dram_bytes},
-        }}
-        */
+json export_amd_metrics(const mtc &metrics)
+{
+    struct Field
+    {
+        const char *id;
+        const char *group;
+        const char *name;
     };
-}
 
+    static constexpr Field fields[] = {
+        {"10.2.14", "valu", "conversion_instructions"},
+        {"10.1.0",  "valu", "instructions"},
+        {"11.2.3",  "valu", "utilization_pct"},
+        {"11.2.6",  "valu", "active_threads"},
+
+        {"15.2.1", "global", "instructions"},
+        {"15.2.2", "global", "read_instructions"},
+        {"15.2.3", "global", "write_instructions"},
+        {"15.2.4", "global", "atomic_instructions"},
+
+        {"15.2.5", "private", "instructions"},
+        {"15.2.6", "private", "read_instructions"},
+        {"15.2.7", "private", "write_instructions"},
+        {"15.3.0", "private", "processing_cycles"},
+
+        {"12.2.0", "lds", "instructions"},
+        {"12.1.0", "lds", "utilization_pct"},
+        {"12.1.3", "lds", "bank_conflict_rate_pct"},
+        {"12.2.5", "lds", "atomic_return_cycles"},
+
+        {"15.2.0",  "vl1d", "address_processor_instructions"},
+        {"15.1.0",  "vl1d", "address_processor_busy_pct"},
+        {"16.3.3",  "vl1d", "atomic_requests"},
+        {"16.3.5",  "vl1d", "hit_rate_pct"},
+        {"16.3.13", "vl1d", "access_latency_cycles"},
+        {"16.2.0",  "vl1d", "stall_l2_data_pct"},
+        {"16.2.1",  "vl1d", "stall_l2_request_pct"},
+        {"16.2.4",  "vl1d", "stall_atomic_tag_pct"},
+        {"16.3.10", "vl1d", "l2_read_requests"},
+        {"16.3.11", "vl1d", "l2_write_requests"},
+        {"16.3.12", "vl1d", "l2_atomic_requests"},
+
+        {"10.1.5", "scalar_memory", "instructions"},
+        {"14.2.0", "scalar_memory", "l1_total_requests"},
+        {"14.3.2", "scalar_memory", "l2_write_requests"},
+        {"14.3.3", "scalar_memory", "l2_atomic_requests"},
+        {"14.2.5", "scalar_memory", "l1_read_requests"},
+        {"14.2.4", "scalar_memory", "l1_hit_rate_pct"},
+        {"14.3.1", "scalar_memory", "l2_read_requests"},
+
+        {"17.3.7",  "l2", "hit_rate_pct"},
+        {"17.2.7",  "l2", "fabric_atomic_write_share_pct"},
+        {"17.6.10", "l2", "fabric_atomic_requests"},
+        // {"17.6.0",  "l2", "fabric_read_requests_32b"},
+        // {"17.6.1",  "l2", "fabric_read_requests_64b"},
+        // {"17.6.5",  "l2", "fabric_write_atomic_requests_32b"},
+        // {"17.6.7",  "l2", "fabric_write_atomic_requests_64b"},
+        {"17.6.3",  "l2", "hbm_read_requests"},
+        {"17.6.8",  "l2", "hbm_write_atomic_requests"},
+        {"17.6.4",  "l2", "remote_read_requests"},
+        {"17.6.9",  "l2", "remote_write_atomic_requests"},
+
+        {"7.1.5", "registers", "vgprs"},
+        {"7.1.7", "registers", "sgprs"},
+        {"6.2.3", "scheduling", "scratch_stall_rate_pct"},
+        {"7.2.7", "scheduling", "wavefront_occupancy"},
+        {"7.2.4", "scheduling", "dependency_wait_cycles"},
+    };
+
+    json result = json::object();
+    for (const auto &field : fields)
+    {
+        result[field.group][field.name] = metric_helpers::metric_to_json(metrics.get(field.id));
+    }
+
+    return result;
+}
 #endif // PARSER_METRICS_HPP

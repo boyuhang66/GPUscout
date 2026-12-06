@@ -3,6 +3,7 @@
 #include "../utilities/json.hpp"
 
 using json = nlohmann::json;
+using metric_helpers::print_quantity;
 
 json analysis_datatype_conversion(
     json static_result,
@@ -118,10 +119,10 @@ json analysis_datatype_conversion(
 
         std::cout << std::endl;
         std::cout << "==== INFO" << std::endl;
-        std::cout << "==== total number of type conversion instructions (such as converting data to or from F32 to F64)"
-                  << std::endl;
-        std::cout << "     issued to the VALU" << std::endl;
-        std::cout << "     " << mtc_obj.ID_10_2_14 << std::endl;
+        print_quantity("==== total number of type conversion instructions (such as converting data to or from F32 to F64) issued to the VALU", mtc_obj.get("10.2.14"));
+        print_quantity("VALU utilization: ", mtc_obj.get("11.2.3"), "%");
+        std::cout << "Hint: If conversion activity and VALU utilization are both high, "
+                     "inspect the flagged conversions for opportunities to keep values in one type.\n";
     }
 
     return result;

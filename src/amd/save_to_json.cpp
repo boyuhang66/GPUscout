@@ -74,8 +74,12 @@ int main(int argc, char **argv) {
             continue;
 
         filename = filename.substr(0, filename.length() - 5); // cut .json
-        // Use the GUI's analysis key for shared memory.
-        const std::string analysis_name = filename == "shared_memory" ? "use_shared" : filename;
+        // Match AMD analysis filenames to the GUI's analysis keys.
+        std::string analysis_name = filename;
+        if (filename == "shared_memory")
+            analysis_name = "use_shared";
+        else if (filename == "restrict")
+            analysis_name = "use_restrict";
         std::ifstream analysis_file(path);
         if (analysis_file.is_open()) {
             result["analyses"][analysis_name] = json::parse(analysis_file);
@@ -102,12 +106,12 @@ int main(int argc, char **argv) {
 
     // Add metrics
     std::unordered_map<std::string, mtc> metric_map = parser_metrics(metrics_dir, assembly_file);
-    json json_metrics = {};
-    for (auto [kernel_name, mtc_obj] : metric_map) {
-        //json_metrics[kernel_name] = "test";// total_memory_flow(v_metric, sm_count); // TODO general metrics
-        json_metrics[kernel_name]["misc"] = mtc_obj;
+    json json_metrics = json::object();
+    for (const auto &[kernel_name, metrics] : metric_map)
+    {
+        json_metrics[kernel_name] = export_amd_metrics(metrics);
     }
-    result["metrics"] = json_metrics;
+    result["metrics"] = std::move(json_metrics);
 
     // Copy source files and save their mapping
     // Get source files used in assembly file

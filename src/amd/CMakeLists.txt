@@ -25,6 +25,8 @@ if(NOT "${profiler_status}" STREQUAL "0"
         "GPUscout AMD requires rocprof-compute >= 3.3.0. "
         "Checked ${ROCPROF_COMPUTE_EXECUTABLE}:\n${profiler_output}")
 endif()
+# Output the profiler version and path for debugging purposes.
+message(STATUS "rocprof-compute ${profiler_version} (${ROCPROF_COMPUTE_EXECUTABLE})")
 
 add_executable(parser_amdgcn_register_spilling parser_amdgcn_register_spilling.cpp)
 add_executable(parser_amdgcn_restrict parser_amdgcn_restrict.cpp)

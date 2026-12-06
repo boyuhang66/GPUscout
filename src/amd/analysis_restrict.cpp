@@ -4,6 +4,7 @@
 #include "../utilities/json.hpp"
 
 using json = nlohmann::json;
+using metric_helpers::print_quantity;
 
 json analysis_restrict(
     json static_result,
@@ -23,7 +24,6 @@ json analysis_restrict(
                   << "================================" << std::endl;
 
        auto& occurrences = krn_result["occurrences"];
-
         for (auto& occurrence : occurrences)
         {
             std::cout << std::endl; 
@@ -65,6 +65,20 @@ json analysis_restrict(
 	        std::cout << std::endl;
             std::cout << "==== INFO" << std::endl;
             std::cout << "==== none of the registers can benefit from using __restrict__" << std::endl;
+        }
+
+        // Metrics
+        if (const auto metric_it = mtc_map.find(krn_name); !occurrences.empty() && metric_it != mtc_map.end())
+        {
+            const auto& mtc_obj = metric_it->second;
+            using metric_helpers::print_quantity;
+
+            std::cout << "\n==== INFO\n";
+            print_quantity("==== Number of global/generic read instructions executed on the vector memory path\n     ", mtc_obj.get("15.2.2"));
+            print_quantity("==== Number of vector registers allocated per work-item\n     ", mtc_obj.get("7.1.5"));
+            print_quantity("==== Number of scalar registers allocated per wavefront\n     ", mtc_obj.get("7.1.7"));
+            std::cout << "==== Hint: If the pointers satisfy the restrict contract, compare read instruction counts "
+                         "and register allocation before and after adding __restrict__.\n";
         }
 
     }
