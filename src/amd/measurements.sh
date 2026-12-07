@@ -218,19 +218,19 @@ if [ "$dry_run" = false ]; then
     16.2.0  # vL1D stalled on L2 data
     16.2.1  # vL1D stalled on L2 request
     6.2.3   # Scratch stall rate
-    7.2.7   # Wavefront occupancy
+    2.1.15  # Wavefront occupancy (percent of peak)
     7.2.4   # Wavefront dependency wait cycles per cycle
   )
   _metrics_restrict=(
     15.2.2  # Global/generic read instructions
     7.1.5   # VGPRs
     7.1.7   # SGPRs
-    7.2.7   # Wavefront occupancy
+    2.1.15  # Wavefront occupancy (percent of peak)
   )
   _metrics_vectorized_load=(
     15.2.2  # Global/generic read instructions
     15.1.0  # Address processing unit busy
-    7.2.7   # Wavefront occupancy
+    2.1.15  # Wavefront occupancy (percent of peak)
     7.2.4   # Wavefront dependency wait cycles per cycle
   )
   _metrics_atomic_instruction=(

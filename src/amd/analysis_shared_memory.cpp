@@ -133,7 +133,7 @@ json analysis_shared_memory(
         print_quantity("Global/generic read instructions: ", mtc_obj.get("15.2.2"));
         print_quantity("vL1D hit rate: ", mtc_obj.get("16.3.5"), "%");
         print_quantity("vL1D access latency: ", mtc_obj.get("16.3.13"), "cycles");
-        print_quantity("The percentage of the kernel's duration the LDS was actively executing instructions (including, but not limited to, load, store and atomic operations", mtc_obj.get("12.1.0"), "%");
+        print_quantity("The percentage of the kernel's duration the LDS was actively executing instructions (including, but not limited to, load, store and atomic operations: ", mtc_obj.get("12.1.0"), "%");
         print_quantity("LDS bank conflict percentage of active LDS cycles that were spent servicing bank conflicts: ", mtc_obj.get("12.1.3"), "%");
         std::cout << "Hint: If vL1D hit rate is low and access latency is high, check whether "
                 "work-items reuse the same data. After moving data to LDS, check the bank conflict rate.\n";

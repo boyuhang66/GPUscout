@@ -93,6 +93,20 @@ inline void parse_metric_row(const std::string &line, mtc &metrics)
     if (!std::regex_search(line, match, row))
         return;
 
+    const std::string id = match[1].str();
+    if (id == "2.1.15")
+    {
+        // For Wavefront Occupancy, use Pct of Peak rather than Avg.
+        static const std::regex occupancy_row(
+            R"(^\s*│\s*2\.1\.15\s*│.*?│(?:.*?│){3}(.*?)│\s*$)");
+        if (!std::regex_search(line, match, occupancy_row))
+            return;
+
+        if (const auto value = parse_metric_value(match[1].str()))
+            metrics.values.insert_or_assign(id, *value);
+        return;
+    }
+
     if (const auto value = parse_metric_value(match[2].str()))
         metrics.values.insert_or_assign(match[1].str(), *value);
 }
@@ -261,7 +275,7 @@ json export_amd_metrics(const mtc &metrics)
         {"7.1.5", "registers", "vgprs"},
         {"7.1.7", "registers", "sgprs"},
         {"6.2.3", "scheduling", "scratch_stall_rate_pct"},
-        {"7.2.7", "scheduling", "wavefront_occupancy"},
+        {"2.1.15", "scheduling", "wavefront_occupancy_pct"},
         {"7.2.4", "scheduling", "dependency_wait_cycles"},
     };
 
