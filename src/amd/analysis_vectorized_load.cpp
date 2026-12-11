@@ -4,6 +4,7 @@
 #include "../utilities/json.hpp"
 
 using json = nlohmann::json;
+using metric_helpers::print_quantity;
 
 json analysis_vectorized_load(
     json static_result,
@@ -128,9 +129,10 @@ json analysis_vectorized_load(
 
         std::cout << std::endl;
         std::cout << "==== INFO" << std::endl;
-        std::cout << "==== number of cycles a wavefront in the kernel dispatch stalled waiting on memory of any kind"
-                  << std::endl;
-        std::cout << "     " << mtc_obj.ID_7_2_4 << std::endl;
+        print_quantity("==== Number of global/generic read instructions executed on the vector memory path\n     ", mtc_obj.get("15.2.2"));
+        print_quantity("==== Percentage of CU cycles during which the address processing unit was busy\n     ", mtc_obj.get("15.1.0"), "%");
+        std::cout << "==== Hint: If read instruction counts and address processing unit activity are both high, "
+                     "check whether the flagged loads access consecutive, suitably aligned data.\n";
     }
     return result;
 }

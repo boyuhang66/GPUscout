@@ -16,7 +16,8 @@ The results of the analysis can be visualized and analyzed in the [GPUscout-GUI]
 - [Nvidia CUDA Toolkit](https://developer.nvidia.com/cuda-toolkit) (11.8+) if Nvidia or All Target is used
     - [Nvidia Nsight Compute](https://developer.nvidia.com/nsight-compute) should also be automatically installed as a part of it.
 ### AMD
-- [ROCm](https://www.amd.com/en/products/software/rocm.html) (6.4.0+) if AMD or All Target is used
+- [ROCm](https://www.amd.com/en/products/software/rocm.html) (7.1.0+) if AMD or All Target is used
+- [ROCm Compute Profiler (`rocprof-compute`)](https://rocm.docs.amd.com/projects/rocprofiler-compute/en/docs-7.1.0/index.html) (3.3.0+).
 - Python3
 - Python packages found in the requirements.txt (e.g. /opt/rocm-7.0.1/libexec/rocprofiler-compute/requirements.txt) of ROCm
 - c++filt utility

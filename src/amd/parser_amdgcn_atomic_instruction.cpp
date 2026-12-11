@@ -224,8 +224,6 @@ json build_static_atomic_instruction_result(const std::unordered_map<std::string
             {"shared_atomics", atom_obj.num_s}
         };
 
-        json occurrence_metadata = json::array();
-
         // for every occurring global atomic instruction in the kernel
         for (const auto& gbl_atom_obj : atom_obj.gbl_atom)
         {
@@ -251,11 +249,7 @@ json build_static_atomic_instruction_result(const std::unordered_map<std::string
                     {"line_number", gbl_atom_obj.loc.line_num},
                     {"in_for_loop", inside_loop},
                     {"is_global", true},
-            });
-
-            // Internal information corresponding to the occurrence at the same array index.
-            occurrence_metadata.push_back({
-                {"pc_offset", gbl_atom_obj.PC_offset}
+                    {"pc_offset", gbl_atom_obj.PC_offset}
             });
         }
 
@@ -284,18 +278,13 @@ json build_static_atomic_instruction_result(const std::unordered_map<std::string
                     {"line_number", shr_atom_obj.loc.line_num},
                     {"in_for_loop", inside_loop},
                     {"is_global", false},
-            });
-
-            // Internal information corresponding to the occurrence at the same array index.
-            occurrence_metadata.push_back({
-                {"pc_offset", shr_atom_obj.PC_offset}
+                    {"pc_offset", shr_atom_obj.PC_offset}
             });
         }
 
         static_result["result"][krn_name] = krn_result;
         static_result["metadata"][krn_name] = {
             {"global_atomics", atom_obj.num_g},
-            {"occurrence_metadata", occurrence_metadata}
         };
 
         if (krn_result["occurrences"].empty())

@@ -461,7 +461,7 @@ json build_static_shared_memory_result(const std::unordered_map<std::string, std
                     {"file_name", gbl_ld_obj.loc.file_name},
                     {"line_number", gbl_ld_obj.loc.line_num},
                     // Current candidate global-load instruction.
-                    // {"pc_offset", gbl_ld_obj.PC_offset},
+                    {"pc_offset", gbl_ld_obj.PC_offset},
                     {"register", reg_obj.reg_num},
                     {"global_load_count", reg_obj.ld_count},
                     {"computation_instruction_count", reg_obj.op_count},

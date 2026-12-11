@@ -9,6 +9,7 @@
 #include <string>
 
 using json = nlohmann::json;
+using metric_helpers::print_quantity;
 
 json analysis_register_spilling (
     json static_result,
@@ -91,24 +92,14 @@ json analysis_register_spilling (
         }
         const auto& mtc_obj = metric_it->second;
 
-        auto approx_percent = mtc_obj.ID_17_3_1 ? mtc_obj.ID_15_2_5/*mtc_obj.ID_15_1_9*/ * mtc_obj.ID_16_3_5 / mtc_obj.ID_17_3_1 : 0.0;
-
         std::cout << std::endl;
         std::cout << "==== INFO" << std::endl;
-        std::cout << "==== number of cycles a wavefront in the kernel dispatch stalled waiting on memory of any kind"
-                  << std::endl;
-        std::cout << "     " << mtc_obj.ID_7_2_4 << std::endl;
-        std::cout << "==== total number of spill/stack memory instructions executed on all compute units"
-                  << " on the accelerator" << std::endl;
-        std::cout << "     " << mtc_obj.ID_15_2_5/*mtc_obj.ID_15_1_9*/ << std::endl;
-        std::cout << "==== number of cycles the address processing unit spent working on spill/stack instructions"
-                  << std::endl;
-        std::cout << "     " << mtc_obj.ID_15_3_0/*mtc_obj.ID_15_1_13*/ << std::endl;
-        std::cout << "==== APPROXIMATE percentage of total L2 cache requests due to private memory" << std::endl;
-        std::cout << "==== if the percentage is high, the memory traffic between the CUs and L2 is mostly due to"
-                  << " private" << std::endl;
-        std::cout << "     st memory (need to contain register spills)" << std::endl;
-        std::cout << "     " << approx_percent << std::endl;
+        print_quantity("==== Number of spill/stack memory instructions executed by the kernel\n     ", mtc_obj.get("15.2.5"));
+        print_quantity("==== Cycles the address processing unit spent processing spill/stack instructions\n     ", mtc_obj.get("15.3.0"), "cycles");
+        print_quantity("==== Percentage of active vL1D cycles stalled while waiting for data from L2\n     ", mtc_obj.get("16.2.0"), "%");
+        print_quantity("==== Percentage of active vL1D cycles stalled while trying to issue a request to L2\n     ", mtc_obj.get("16.2.1"), "%");
+        std::cout << "==== Hint: If spill/stack activity and vL1D stalls are both high, inspect the flagged accesses. "
+                     "The stall rates cover all vL1D traffic.\n";
     }
 
     return result;

@@ -4,6 +4,7 @@
 #include "../utilities/json.hpp"
 
 using json = nlohmann::json;
+using metric_helpers::print_quantity;
 
 json analysis_shared_memory(
     json static_result,
@@ -129,22 +130,13 @@ json analysis_shared_memory(
 
         std::cout << std::endl;
         std::cout << "==== INFO" << std::endl;
-        std::cout << "==== number of cycles a wavefront in the kernel dispatch stalled waiting on memory of any kind"
-                  << std::endl;
-        std::cout << "     " << mtc_obj.ID_7_2_4 << std::endl;
-        std::cout << "==== indicates what percent of the kernel’s duration the LDS was actively executing instructions"
-                  << std::endl;
-        std::cout << "     (including, but not limited to, load, store and atomic operations"
-                  << std::endl;
-        std::cout << "     " << mtc_obj.ID_12_1_0 << std::endl;
-        std::cout << "==== indicates the percentage of SIMDs in the VALU actively issuing LDS instructions, averaged "
-                     "over" << std::endl;
-        std::cout << "     the lifetime of the kernel"
-                  << std::endl;
-        std::cout << "     " << mtc_obj.ID_12_1_1 << std::endl;
-        std::cout << "==== indicates the percentage of active LDS cycles that were spent servicing bank conflicts"
-                  << std::endl;
-        std::cout << "     " << mtc_obj.ID_12_1_3 << std::endl;
+        print_quantity("Global/generic read instructions: ", mtc_obj.get("15.2.2"));
+        print_quantity("vL1D hit rate: ", mtc_obj.get("16.3.5"), "%");
+        print_quantity("vL1D access latency: ", mtc_obj.get("16.3.13"), "cycles");
+        print_quantity("The percentage of the kernel's duration the LDS was actively executing instructions (including, but not limited to, load, store and atomic operations: ", mtc_obj.get("12.1.0"), "%");
+        print_quantity("LDS bank conflict percentage of active LDS cycles that were spent servicing bank conflicts: ", mtc_obj.get("12.1.3"), "%");
+        std::cout << "Hint: If vL1D hit rate is low and access latency is high, check whether "
+                "work-items reuse the same data. After moving data to LDS, check the bank conflict rate.\n";
 
         result[krn_name] = krn_result;
     }

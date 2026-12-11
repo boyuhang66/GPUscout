@@ -3,6 +3,7 @@
 #include "../utilities/json.hpp"
 
 using json = nlohmann::json;
+using metric_helpers::print_quantity;
 
 json analysis_wavefront_divergence(
     json static_result,
@@ -57,11 +58,9 @@ json analysis_wavefront_divergence(
 
         std::cout << std::endl;
         std::cout << "==== INFO" << std::endl;
-        std::cout << "==== total number of branch operations issued" << std::endl;
-        std::cout << "     " << mtc_obj.ID_10_1_6 << std::endl;
-        std::cout << "==== what percent of the kernel's duration the branch unit was busy executing instructions"
-                  << std::endl;
-        std::cout << "     " << mtc_obj.ID_11_2_5 << std::endl;
+        print_quantity("==== Average number of active lanes per wavefront during VALU instruction execution\n     ", mtc_obj.get("11.2.6"));
+        std::cout << "==== Hint: If average lane participation is low, inspect the flagged branches "
+                     "and check whether boundary conditions also leave lanes inactive.\n";
 
         result[krn_name] = krn_result;
     }
