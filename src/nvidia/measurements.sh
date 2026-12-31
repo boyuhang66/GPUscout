@@ -11,6 +11,13 @@ append_ncu_csv_rows () {
     local src="$1"
     local dest="$2"
 
+    if [ -n "$benchmark_metric_set" ] &&
+        ! awk '/^"ID",/ { header = 1; next } header && /^"[0-9]+",/ { data = 1; exit } END { exit !data }' "$src"; then
+        echo "ERROR: NCU returned no metric rows for $3." >&2
+        rm -f "$src"
+        return 0
+    fi
+
     # If src doesn't contain a CSV header, it likely has no data.
     if ! awk 'BEGIN{found=0} /^"ID"/{found=1} END{exit found?0:1}' "${src}"; then
         return 0
@@ -553,6 +560,129 @@ _add_analysis_metrics_to_kernel()
     done
 }
 
+# Replace only the per-analysis requests for the alternate experiment.
+if [ "$benchmark_metric_set" = old ]; then
+    _metrics_register_spilling=(
+        smsp__warp_issue_stalled_long_scoreboard_per_warp_active.pct
+        smsp__warp_issue_stalled_lg_throttle_per_warp_active.pct
+        smsp__inst_executed_op_local_ld.sum
+        smsp__inst_executed_op_local_st.sum
+        l1tex__t_sector_hit_rate.pct
+        lts__t_sectors_op_read.sum
+        lts__t_sectors_op_write.sum
+        lts__t_sectors_op_atom.sum
+        lts__t_sectors_op_red.sum
+        sm__sass_inst_executed_op_global_ld.sum
+        l1tex__t_sectors_pipe_lsu_mem_global_op_ld.sum
+        l1tex__t_sector_pipe_lsu_mem_global_op_ld_hit_rate.pct
+        l1tex__t_sectors_pipe_lsu_mem_local_op_ld.sum
+        l1tex__t_sector_pipe_lsu_mem_local_op_ld_hit_rate.pct
+        lts__t_sector_op_read_hit_rate.pct
+    )
+    _metrics_use_restrict=(
+        smsp__warp_issue_stalled_imc_miss_per_warp_active.pct
+    )
+    _metrics_vectorization=(
+        smsp__warp_issue_stalled_long_scoreboard_per_warp_active.pct
+        sm__warps_active.avg.pct_of_peak_sustained_active
+    )
+    _metrics_global_atomics=(
+        smsp__warp_issue_stalled_lg_throttle_per_warp_active.pct
+        smsp__warp_issue_stalled_long_scoreboard_per_warp_active.pct
+        smsp__warp_issue_stalled_mio_throttle_per_warp_active.pct
+        l1tex__t_sectors_pipe_lsu_mem_global_op_red.sum
+        l1tex__t_sectors_pipe_lsu_mem_global_op_atom.sum
+        l1tex__t_sector_pipe_lsu_mem_global_op_red_hit_rate.pct
+        l1tex__t_sector_pipe_lsu_mem_global_op_atom_hit_rate.pct
+        lts__t_sector_op_red_hit_rate.pct
+        lts__t_sector_op_atom_hit_rate.pct
+        sm__sass_data_bytes_mem_shared_op_atom.sum
+    )
+    _metrics_warp_divergence=(
+        sm__sass_branch_targets.avg
+        sm__sass_branch_targets_threads_divergent.avg
+    )
+    _metrics_use_texture=(
+        smsp__warp_issue_stalled_tex_throttle_per_warp_active.pct
+        smsp__warp_issue_stalled_long_scoreboard_per_warp_active.pct
+        sm__sass_inst_executed_op_texture.sum
+        l1tex__t_sectors_pipe_tex_mem_texture.sum
+        l1tex__t_sector_pipe_tex_mem_texture_op_tex_hit_rate.pct
+        lts__t_sector_op_read_hit_rate.pct
+    )
+    _metrics_use_shared=(
+        smsp__warp_issue_stalled_long_scoreboard_per_warp_active.pct
+        smsp__warp_issue_stalled_mio_throttle_per_warp_active.pct
+        sm__sass_inst_executed_op_shared_ld.sum
+        smsp__sass_average_data_bytes_per_wavefront_mem_shared_op_ld.pct
+        l1tex__data_pipe_lsu_wavefronts_mem_shared_op_ld.sum
+    )
+    _metrics_datatype_conversion=(
+        smsp__warp_issue_stalled_tex_throttle_per_warp_active.pct
+        smsp__warp_issue_stalled_mio_throttle_per_warp_active.pct
+        smsp__warp_issue_stalled_short_scoreboard_per_warp_active.pct
+    )
+fi
+
+if [ "$benchmark_metric_set" = old ]; then
+    _metrics_data_flow_graph=(
+                # total_memory_flow() inputs
+                l1tex__t_sectors_pipe_lsu_mem_global_op_ld.sum
+                l1tex__t_sector_pipe_lsu_mem_global_op_ld_hit_rate.pct
+                l1tex__t_sectors_pipe_lsu_mem_global_op_st.sum
+                l1tex__t_sector_pipe_lsu_mem_global_op_st_hit_rate.pct
+                l1tex__t_sectors_pipe_lsu_mem_local_op_ld.sum
+                l1tex__t_sector_pipe_lsu_mem_local_op_ld_hit_rate.pct
+                l1tex__t_sectors_pipe_lsu_mem_local_op_st.sum
+                l1tex__t_sector_pipe_lsu_mem_local_op_st_hit_rate.pct
+                l1tex__t_sectors_pipe_tex_mem_texture.sum
+                l1tex__t_sector_pipe_tex_mem_texture_op_tex_hit_rate.pct
+                lts__t_sector_op_read_hit_rate.pct
+                lts__t_sector_op_write_hit_rate.pct
+                lts__t_sector_hit_rate.pct
+                l1tex__t_sectors_pipe_lsu_mem_global_op_red.sum
+                l1tex__t_sectors_pipe_lsu_mem_global_op_atom.sum
+                l1tex__t_sector_pipe_lsu_mem_global_op_red_hit_rate.pct
+                l1tex__t_sector_pipe_lsu_mem_global_op_atom_hit_rate.pct
+                lts__t_sector_op_red_hit_rate.pct
+                lts__t_sector_op_atom_hit_rate.pct
+                l1tex__data_pipe_lsu_wavefronts_mem_shared_op_ld.sum
+                sm__sass_inst_executed_op_shared_ld.sum
+                sm__sass_inst_executed_op_shared_st.sum
+                sm__sass_inst_executed_op_local_ld.sum
+                sm__sass_inst_executed_op_local_st.sum
+                sm__sass_inst_executed_op_global_ld.sum
+                sm__sass_inst_executed_op_global_st.sum
+                sm__sass_inst_executed_op_texture.sum
+                smsp__sass_inst_executed.sum
+                smsp__inst_executed_op_local_ld.sum
+                smsp__inst_executed_op_local_st.sum
+                l1tex__t_sector_hit_rate.pct
+                lts__t_sectors_op_read.sum
+                lts__t_sectors_op_write.sum
+                lts__t_sectors_op_atom.sum
+                lts__t_sectors_op_red.sum
+                smsp__inst_executed_op_global_ld.sum
+                memory_l2_theoretical_sectors_global
+                memory_l2_theoretical_sectors_global_ideal
+                memory_l1_wavefronts_shared
+                memory_l1_wavefronts_shared_ideal
+
+                # "misc" JSON serialization currently includes these
+                sm__warps_active.avg.pct_of_peak_sustained_active
+                smsp__warps_active.sum
+                smsp__warp_issue_stalled_barrier_per_warp_active.pct
+                smsp__warp_issue_stalled_membar_per_warp_active.pct
+                smsp__warp_issue_stalled_short_scoreboard_per_warp_active.pct
+                smsp__warp_issue_stalled_wait_per_warp_active.pct
+                smsp__warp_issue_stalled_imc_miss_per_warp_active.pct
+                smsp__warp_issue_stalled_long_scoreboard_per_warp_active.pct
+                smsp__warp_issue_stalled_lg_throttle_per_warp_active.pct
+                smsp__warp_issue_stalled_mio_throttle_per_warp_active.pct
+                smsp__warp_issue_stalled_tex_throttle_per_warp_active.pct
+            )
+fi
+
 ncu_metrics_required=false
 
 for kernel in "${selected_candidate_kernels[@]}"; do
@@ -574,7 +704,7 @@ for kernel in "${selected_candidate_kernels[@]}"; do
 
     # JSON export alone does not require additional metrics.
     # Collect graph metrics only when both JSON and the graph are enabled.
-    if [ "${json}" = true ] && [ "${data_flow_graph}" = true ]; then
+    if [ -n "$benchmark_metric_set" ] || { [ "${json}" = true ] && [ "${data_flow_graph}" = true ]; }; then
         for metric in "${_metrics_data_flow_graph[@]}"; do
             _add_kernel_metric "${kernel}" "${metric}"
         done
@@ -647,10 +777,16 @@ if [ "$dry_run" = false ]; then
                 --launch-count 1 \
                 --metrics "${kernel_metrics_csv}" \
                 ${executable} ${args}; then 
-                append_ncu_csv_rows "${tmp_csv}" "${metrics_out}"
+                append_ncu_csv_rows "${tmp_csv}" "${metrics_out}" "${kernel}"
             # otherwise, if NCU fails, print the error message and exit with the same code.
             else
                 ncu_rc=$?
+                if [ "$ncu_rc" -lt 126 ] &&
+                    grep -Fq 'No kernels were profiled' "${tmp_csv}"; then
+                    echo "WARNING: No launches profiled for '$kernel'. Continuing." >&2
+                    rm -f "${tmp_csv}"
+                    continue
+                fi
                 cat "${tmp_csv}" >&2
                 rm -f "${tmp_csv}"
                 echo "ERROR: NCU profiling failed for kernel '$kernel' with exit code $ncu_rc." >&2
@@ -676,6 +812,12 @@ fi
 ########################################################################
 # Merge Analysis
 ########################################################################
+if [ "$benchmark_collection_only" = true ]; then
+    echo "Time for PC Sampling:          ${pcsampling_time:-0}s"
+    echo "Time for Metrics Collection:   ${metrics_time:-0}s"
+    return 0
+fi
+
 cd ${gpuscout_dir}/analysis_nvidia
 
 args_register_spilling=("$hpc_sass" "$exe_sass" "$exe_ptx" "$sampling" "$metrics" "$reg_exe" "$json" "$gpuscout_output_dir" "$sms" "${analysis_kernel_filters[register_spilling]}")
@@ -903,7 +1045,7 @@ echo "======== JSON export"
 echo "======================================================================================================"
 echo "==== Generating result JSON"
 
-./save_to_json ${gpuscout_output_dir} ${gpuscout_tmp_dir}/result-${run_prefix} ${gpuscout_tmp_dir}/nvdisasm-executable-${executable_filename}-sass.txt ${gpuscout_tmp_dir}/nvdisasm-registers-executable-${executable_filename}-sass.txt ${gpuscout_tmp_dir}/nvdisasm-executable-${executable_filename}-ptx.txt ${gpuscout_tmp_dir}/pcsampling_${executable_filename}.txt ${gpuscout_tmp_dir}/${run_prefix}_metrics_list ${sms} "${kernel_filter_csv}"
+time ./save_to_json ${gpuscout_output_dir} ${gpuscout_tmp_dir}/result-${run_prefix} ${gpuscout_tmp_dir}/nvdisasm-executable-${executable_filename}-sass.txt ${gpuscout_tmp_dir}/nvdisasm-registers-executable-${executable_filename}-sass.txt ${gpuscout_tmp_dir}/nvdisasm-executable-${executable_filename}-ptx.txt ${gpuscout_tmp_dir}/pcsampling_${executable_filename}.txt ${gpuscout_tmp_dir}/${run_prefix}_metrics_list ${sms} "${kernel_filter_csv}"
 
 fi
 

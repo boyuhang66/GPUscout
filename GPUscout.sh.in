@@ -12,6 +12,8 @@ usage() {
       echo "Usage (AMD): $0 [-h] [--dry_run] [--verbose] -t amd -e executable [-r rga_path] [-a] [-j]"
     fi
     echo "  -h | --help : Display this help."
+    echo "  --benchmark-metric-set old|new : Use the selected evaluation metric list and the legacy JSON metrics."
+    echo "  --benchmark-collection-only : Stop before merging analyses, after dynamic data collection."
     echo "  --dry_run : performs only dry_run. A --dry_run will only analyse the SASS instructions. --dry_run will neither read warp stalls nor Nsight metrics "
     echo "  -v | --verbose : print more verbose output. "
     if [ "@VENDOR@" = "all" ]; then
@@ -93,11 +95,11 @@ done
 
 # Parse command-line options
 if [ "@VENDOR@" = "nvidia" ]; then
-  options=$(getopt -o hvt:e:c:a:jp -l help,dry_run,verbose,type:,executable:,cubin:,args:,sm_count:,no-json,no-data-flow-graph,performance,kernels:,analysis: -- "${normalized_args[@]}")
+  options=$(getopt -o hvt:e:c:a:jp -l help,dry_run,verbose,type:,executable:,cubin:,args:,sm_count:,no-json,no-data-flow-graph,performance,kernels:,analysis:,benchmark-metric-set:,benchmark-collection-only -- "${normalized_args[@]}")
 elif [ "@VENDOR@" = "amd" ]; then
-  options=$(getopt -o hvt:e:r:a:jp -l help,dry_run,verbose,type:,executable:,rga:,args:,sm_count:,no-json,no-data-flow-graph,performance,analysis: -- "${normalized_args[@]}")
+  options=$(getopt -o hvt:e:r:a:jp -l help,dry_run,verbose,type:,executable:,rga:,args:,sm_count:,no-json,no-data-flow-graph,performance,analysis:,benchmark-metric-set:,benchmark-collection-only -- "${normalized_args[@]}")
 else
-  options=$(getopt -o hvt:e:c:r:a:jp -l help,dry_run,verbose,type:,executable:,cubin:,rga:,args:,sm_count:,json,performance,kernels:,analysis: -- "${normalized_args[@]}")
+  options=$(getopt -o hvt:e:c:r:a:jp -l help,dry_run,verbose,type:,executable:,cubin:,rga:,args:,sm_count:,json,performance,kernels:,analysis:,benchmark-metric-set:,benchmark-collection-only -- "${normalized_args[@]}")
 fi
 
 if [ $? -ne 0 ]; then
@@ -122,6 +124,8 @@ kernels_arg=""
 analysis_arg=""
 nsys_hotspot_kernels_count="${pre_nsys_hotspot_kernels_count}"
 nsys_hotspot_kernels=()
+benchmark_metric_set=""
+benchmark_collection_only=false
 while true; do
     case "$1" in
         -h | --help)
@@ -177,6 +181,17 @@ while true; do
             kernels_arg="$2"
             shift 2
             ;;
+        --benchmark-metric-set)
+            case "$2" in
+                old|new) benchmark_metric_set="$2" ;;
+                *) echo "ERROR: --benchmark-metric-set expects old or new." >&2; exit 2 ;;
+            esac
+            shift 2
+            ;;
+        --benchmark-collection-only)
+            benchmark_collection_only=true
+            shift
+            ;;
         --analysis)
             analysis_arg="$2"
             shift 2
@@ -191,6 +206,10 @@ while true; do
             ;;
     esac
 done
+if [ "$benchmark_collection_only" = true ] && [ "$dry_run" = true ]; then
+    echo "ERROR: --benchmark-collection-only requires a profiling run." >&2
+    exit 2
+fi
 case "$vendor" in
     nvidia)
         valid_analyses=(
@@ -835,13 +854,21 @@ fi
 
 
 
+if [ -n "$benchmark_metric_set" ]; then
+    echo "Benchmark metric set: $benchmark_metric_set"
+fi
+
 # Get the measurements and analysis from the measurements script
 echo "======================================================================================================"
 echo "Measurements and Analysis . . . . . . . . . . . . . . . (${gpuscout_dir}/analysis_$vendor/measurements.sh)"
 source ${gpuscout_dir}/analysis_$vendor/measurements.sh
 
 # Exit
-echo -e "Profiling complete! Starting cleanup . . . . . . . . . . . . . . . . . . . ."
+if [ "$benchmark_collection_only" = true ]; then
+    echo "Benchmark collection complete. Starting cleanup."
+else
+    echo -e "Profiling complete! Starting cleanup . . . . . . . . . . . . . . . . . . . ."
+fi
 
 # TODO: uncomment this line when debugging
 rm -rf ${gpuscout_output_dir}
