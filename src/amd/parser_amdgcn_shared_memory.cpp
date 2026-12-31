@@ -99,8 +99,17 @@ parser_shared_memory(const std::string &filename)
 
                 reg_vec.clear();
                 brc_vec.clear();
+                // Branch labels are local to the current kernel.
+                lbl_vec.clear();
 
                 krn_name = match[1].str();
+            }
+
+            // Skip the assembly header before the first kernel symbol.
+            // Otherwise, the parser creates a map entry with an empty key.
+            if (krn_name.empty())
+            {
+                continue;
             }
 
             if (std::regex_search(line, match, regex_loc))
@@ -362,9 +371,10 @@ json build_static_shared_memory_result(const std::unordered_map<std::string, std
 
     for (const auto& [krn_name, reg_vec] : reg_map)
     {
+        // Skip only the unnamed entry so later kernels are still processed.
         if (krn_name.empty())
         {
-            break;
+            continue;
         }
 
         json krn_result = {{"occurrences", json::array()}};
@@ -446,8 +456,9 @@ json build_static_shared_memory_result(const std::unordered_map<std::string, std
                 {
                     for (const auto& brc_obj : brc_it->second)
                     {
+                        // PC offsets are in hex format, convert to decimal for comparison
                         if (brc_obj.tgt == gbl_ld_obj.brc &&
-                            std::stoi(brc_obj.PC_offset) > std::stoi(gbl_ld_obj.PC_offset) &&
+                            std::stoull(brc_obj.PC_offset, nullptr, 16) > std::stoull(gbl_ld_obj.PC_offset, nullptr, 16) &&
                             brc_obj.loop)
                         {
                             inside_loop = true;

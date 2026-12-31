@@ -29,11 +29,12 @@ std::regex regex_krn_name("^;"
 
 // matches lines containing source code location information
 // ; /home/ab62cde2/SourceCode/DoubleKernel.cpp:6
-std::regex regex_loc("^;\\s.*/([^/]+\\.(?:cpp|hpp|h)):(\\d+)\\s*");
+std::regex regex_loc("^;\\s.*/([^/]+\\.(?:cpp|hpp|h|hip)):(\\d+)\\s*");
 
 // matches lines containing a branch label
 // 0000000000001a94 <L0>:
-std::regex regex_brc_lbl("^[0-9a-z]{16}\\s<(L[0-9][0-9]?)>:\\s*");
+// 000000000000713c <L100>: Branch labels can contain more than two digits in large kernels.
+std::regex regex_brc_lbl("^[0-9a-z]{16}\\s<(L[0-9]+)>:\\s*");
 
 // instruction reference: https://llvm.org/docs/AMDGPU/AMDGPUAsmGFX90a.html
 // Instruction encodings are used because the regular expressions are not as tight as they could/should be.

@@ -63,6 +63,13 @@ parser_wavefront_divergence(const std::string &filename)
                 krn_name = match[1].str();
             }
 
+            // Skip the assembly header before the first kernel symbol.
+            // Otherwise, the parser creates a map entry with an empty key.
+            if (krn_name.empty())
+            {
+                continue;
+            }
+
             if (std::regex_search(line, match, regex_loc))
             {
                 loc_obj.line_num = std::stoi(match[2].str());
@@ -88,7 +95,9 @@ parser_wavefront_divergence(const std::string &filename)
 
             if (set_lbl)
             {
-                tgt_map[lbl] = loc_obj;
+                // Branch labels may be reused across different code objects.
+                // Include the kernel name to avoid overwriting unrelated targets.
+                tgt_map[krn_name + ":" + lbl] = loc_obj;
                 set_lbl = false;
             }
 
@@ -130,7 +139,8 @@ json build_static_wavefront_divergence_result(const std::unordered_map<std::stri
 
         for (const auto& brc_obj : brc_vec)
         {
-            auto tgt_it = tgt_map.find(brc_obj.tgt);
+            // Resolve the branch target within the current kernel.
+            auto tgt_it = tgt_map.find(krn_name + ":" + brc_obj.tgt);
 
             if (tgt_it == tgt_map.end())
             {
