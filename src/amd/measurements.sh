@@ -198,8 +198,14 @@ if [ "$livereg_required" = true ]; then
   echo "======================================================================================================"
   echo "==== Creating file containing register pressure information "
   start_livereg=$(date +%s.%N)
-  "$rga" -s bin --livereg livereg/9_73_23_42_${executable_filename}-vgpr.txt --co "$object_file" # 9_73_23_42 to make kernel name extraction easier
-  "$rga" -s bin --livereg-sgpr livereg/9_73_23_42_${executable_filename}-sgpr.txt --co "$object_file"
+  for co in "${object_files[@]}"; do
+    module="${co##*/}"
+    # 9_73_23_42 makes kernel name extraction easier.
+    # Include the module name so each code object has its own output files.
+    prefix="${livereg_dir}/9_73_23_42_${executable_filename}-${module%.co}"
+    "$rga" -s bin --livereg "${prefix}-vgpr.txt" --co "$co" || exit 1
+    "$rga" -s bin --livereg-sgpr "${prefix}-sgpr.txt" --co "$co" || exit 1
+  done
   end_livereg=$(date +%s.%N)
   livereg_time=$(awk "BEGIN {print $end_livereg - $start_livereg}")
 else

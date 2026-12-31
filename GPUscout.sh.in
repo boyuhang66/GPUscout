@@ -729,50 +729,106 @@ elif [ "$vendor" = "amd" ]; then
 
     # creating object file
     echo "==== Creating object file"
-    # roc-obj-ls -v "${executable}" | \
-    # awk '/amdgcn/{print $3}' | \
-    # roc-obj-extract -o
+
+    # Read the offload listing once. Several bundles can target the same GPU.
+    offloading=$(llvm-readobj --offloading "${executable}") || exit 1
 
     # Extracting mcpu name / LLVM target name
-    # llvm_target_name=$(roc-obj-ls -v "${executable}" | \
-    llvm_target_name=$(llvm-readobj --offloading "${executable}" | \
-    awk '/amdgcn/ {match($0, /gfx[0-9a-f]+/); print substr($0, RSTART, RLENGTH)}')
-    
-    object_file="$gpuscout_tmp_dir/${executable_filename}.co"
-    # Implement a fallback mechanism to handle cases where llvm-objcopy does not support the --dump-offload-bundle option.
-    if llvm-objcopy -h 2>&1 | grep -q -- '--dump-offload-bundle'; then
-        echo "llvm-objcopy supports --dump-offload-bundle"
-        bundle_uri=$(llvm-readobj --offloading "${executable}" | awk '/amdgcn/{print $2}')
-        llvm-objcopy --dump-offload-bundle="$bundle_uri"
-        tmp_file=$(find "$(dirname "$executable")" -maxdepth 1 -type f -name "*.co")
-        if [ -z "$tmp_file" ]; then
-            echo "ERROR: Failed to find extracted AMD code object."
-            exit 1
-        fi
-        mv "$tmp_file" "$object_file"
-    else
-        echo "llvm-objcopy does not support --dump-offload-bundle, using --dump-section=.hip_fatbin and clang-offload-bundler"
-        fatbin_file="$gpuscout_tmp_dir/${executable_filename}.fatbin"
-        llvm-objcopy --dump-section=.hip_fatbin="$fatbin_file" "${executable}"
-        bundle_target=$(clang-offload-bundler --type=o --input="$fatbin_file" --list | awk '/amdgcn/ {print; exit}')
-        clang-offload-bundler --type=o --input="$fatbin_file" --output="$object_file" --targets="$bundle_target" --unbundle
-        if [ ! -s "$object_file" ]; then
-        echo "ERROR: Failed to extract AMD GPU code object."
+    llvm_target_name=$(awk '
+        /amdgcn/ && match($0, /gfx[0-9a-f]+/) {
+            print substr($0, RSTART, RLENGTH)
+        }
+    ' <<< "$offloading" | sort -u)
+
+    # The assembly and register analysis use one target architecture per run.
+    if [ -z "$llvm_target_name" ] || [[ "$llvm_target_name" == *$'\n'* ]]; then
+        echo "ERROR: Expected exactly one AMD GPU architecture in $executable." >&2
         exit 1
-        fi
-        rm -f "$fatbin_file"
     fi
-    
+
+    # Keep one URI per bundle. Bundles for the same GPU have different offsets.
+    mapfile -t bundle_uris < <(
+        awk '$1 ~ /amdgcn/ && $2 ~ /^file:\/\// && !seen[$2]++ {print $2}' \
+            <<< "$offloading"
+    )
+    object_files=()
+    # If there are multiple bundles, extract each one separately. Otherwise, use llvm-objcopy or clang-offload-bundler to extract the single bundle.
+    if [ "${#bundle_uris[@]}" -gt 1 ]; then
+        # Extract each device ELF separately using the byte range in its URI.
+        for bundle_uri in "${bundle_uris[@]}"; do
+            if [[ ! "$bundle_uri" =~ \#offset=([0-9]+)\&size=([0-9]+)$ ]]; then
+                echo "ERROR: Unsupported AMD offload bundle URI: $bundle_uri" >&2
+                exit 1
+            fi
+            offset="${BASH_REMATCH[1]}"
+            size="${BASH_REMATCH[2]}"
+
+            if [ "$size" -eq 0 ]; then
+                echo "ERROR: Empty AMD code object at offset $offset." >&2
+                exit 1
+            fi
+
+            # Give each module its own file for disassembly and live register analysis.
+            module=$(printf 'module-%03d' "$(( ${#object_files[@]} + 1 ))")
+            object_file="$gpuscout_tmp_dir/${module}.co"
+            dd if="$executable" of="$object_file" \
+                iflag=skip_bytes,count_bytes skip="$offset" count="$size" \
+                status=none || exit 1
+
+            object_files+=("$object_file")
+        done
+    else
+        object_file="$gpuscout_tmp_dir/${executable_filename}.co"
+        # Implement a fallback mechanism to handle cases where llvm-objcopy does not support the --dump-offload-bundle option.
+        if llvm-objcopy -h 2>&1 | grep -q -- '--dump-offload-bundle'; then
+            echo "llvm-objcopy supports --dump-offload-bundle"
+            bundle_uri="${bundle_uris[0]:-}"
+            if [ -z "$bundle_uri" ]; then
+                echo "ERROR: Failed to find AMD offload bundle URI." >&2
+                exit 1
+            fi
+
+            llvm-objcopy --dump-offload-bundle="$bundle_uri" || exit 1
+            tmp_file=$(find "$(dirname "$executable")" -maxdepth 1 -type f -name "*.co")
+            if [ -z "$tmp_file" ] || [[ "$tmp_file" == *$'\n'* ]]; then
+                echo "ERROR: Expected one extracted AMD code object." >&2
+                exit 1
+            fi
+            mv "$tmp_file" "$object_file" || exit 1
+        else
+            echo "llvm-objcopy does not support --dump-offload-bundle, using --dump-section=.hip_fatbin and clang-offload-bundler"
+            fatbin_file="$gpuscout_tmp_dir/${executable_filename}.fatbin"
+            llvm-objcopy --dump-section=.hip_fatbin="$fatbin_file" "${executable}" || exit 1
+            bundle_target=$(clang-offload-bundler --type=o --input="$fatbin_file" --list | awk '/amdgcn/ {print; exit}')
+            clang-offload-bundler --type=o --input="$fatbin_file" \
+                --output="$object_file" --targets="$bundle_target" --unbundle || exit 1
+            if [ ! -s "$object_file" ]; then
+                echo "ERROR: Failed to extract AMD GPU code object."
+                exit 1
+            fi
+            rm -f "$fatbin_file"
+        fi
+
+        object_files+=("$object_file")
+    fi
+
     # creating assembly file
     echo "==== Creating assembly file"
-    echo "Object File: $object_file, Executable File: ${executable_filename}, LLVM Target: ${llvm_target_name}"
-    #llvm-objdump -d --mcpu=gfx90a --source -l -C --symbolize-operands "$object_file" > "${executable_filename}".s
-    llvm-objdump -d --mcpu="${llvm_target_name}" --source -l --symbolize-operands "$object_file" > "${executable_filename}".s
+    assembly="${gpuscout_tmp_dir}/${executable_filename}.s"
+
+    # Append every module to the assembly file expected by the static parsers.
+    : > "$assembly" || exit 1
+    for object_file in "${object_files[@]}"; do
+        echo "Object File: $object_file, Executable File: ${executable_filename}, LLVM Target: ${llvm_target_name}"
+        llvm-objdump -d --mcpu="${llvm_target_name}" --source -l \
+            --symbolize-operands "$object_file" >> "$assembly" || exit 1
+        printf '\n' >> "$assembly" || exit 1
+    done
+    echo "==== AMD code objects disassembled: ${#object_files[@]}"
 
     end_static_prep=$(date +%s.%N)
     static_prep_time=$(awk "BEGIN {print $end_static_prep - $start_static_prep}")
 
-    assembly="${gpuscout_tmp_dir}/${executable_filename}.s"
     metrics_dir="${gpuscout_tmp_dir}/metrics"
     livereg_dir="${gpuscout_tmp_dir}/livereg"
 fi
