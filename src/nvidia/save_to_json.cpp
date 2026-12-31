@@ -4,6 +4,8 @@
 #include "../utilities/json.hpp"
 #include <cstdlib>
 #include <cstring>
+#include <iostream>
+#include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -120,7 +122,12 @@ int main(int argc, char **argv)
     result["metrics"] = json_metrics;
 
     // Add stall information to result file
+    using Clock = std::chrono::steady_clock;
+    const auto pc_match_start = Clock::now();
     std::unordered_map<std::string, std::vector<pc_issue_samples>> stall_map = get_warp_stalls(pc_samples_file, sass_file, analysis_kind::ALL);
+    std::cerr << "JSON export PC/SASS matching: "
+              << std::chrono::duration<double>(Clock::now() - pc_match_start).count()
+              << " s\n";
     for (auto [k_pc, v_pc] : stall_map) 
     {
         if (!kernel_matches_filter(k_pc, kernel_filters))
@@ -217,7 +224,11 @@ int main(int argc, char **argv)
     result_file.open(save_file_path + ".json");
 
     if (result_file.is_open()) {
+        const auto json_write_start = Clock::now();
         result_file << result.dump(4);
         result_file.close();
+        std::cerr << "JSON export write time: "
+                  << std::chrono::duration<double>(Clock::now() - json_write_start).count()
+                  << " s\n";
     }
 }

@@ -93,6 +93,13 @@ parser_register_spilling(const std::string &filename)
                 krn_name = match[1].str();
             }
 
+            // Skip the assembly header before the first kernel symbol.
+            // Otherwise, the parser creates a map entry with an empty key.
+            if (krn_name.empty())
+            {
+                continue;
+            }
+
             if (std::regex_search(line, match, regex_loc))
             {
                 loc_obj.line_num = std::stoi(match[2].str());

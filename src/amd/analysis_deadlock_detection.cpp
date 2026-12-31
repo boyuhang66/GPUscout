@@ -14,10 +14,10 @@ json analysis_deadlock_detection(std::unordered_map<std::string, bool> deadlock_
             {"deadlock_detect_flag", deadlock}
         };
 
-        // TODO check if this is happening
+        // Skip only the unnamed entry so later kernels are still processed.
         if (krn_name == "")
         {
-            break;
+            continue;
         }
 
 	std::cout << std::endl;

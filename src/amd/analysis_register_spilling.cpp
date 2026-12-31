@@ -24,10 +24,10 @@ json analysis_register_spilling (
             {"occurrences", json::array()}
         };
 
-        // TODO check if this is happening
+        // Skip only the unnamed entry so later kernels are still processed.
         if (krn_name == "")
         {
-            break;
+            continue;
         }
 	
 	    std::cout << std::endl;
@@ -53,6 +53,8 @@ json analysis_register_spilling (
                 std::cout << "==== vdata register: " << mem_obj.reg_num << std::endl;
 
                 json line_result = {
+                    // Match the CLI warning for each potential spill.
+                    {"severity", "WARNING"},
                     {"file_name", mem_obj.loc.file_name},
                     {"line_number", mem_obj.loc.line_num},
                     {"pc_offset", mem_obj.PC_offset},

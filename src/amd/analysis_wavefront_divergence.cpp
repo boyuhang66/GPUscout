@@ -17,10 +17,10 @@ json analysis_wavefront_divergence(
             {"occurrences", json::array()}
         };
 
-        // TODO check if this is happening
+        // Skip only the unnamed entry so later kernels are still processed.
         if (krn_name == "")
         {
-            break;
+            continue;
         }
 
 	std::cout << std::endl;
@@ -35,18 +35,25 @@ json analysis_wavefront_divergence(
         {
             json line_result;;
 
+            // Resolve labels locally and skip targets without a recorded location.
+            const auto tgt_it = tgt_map.find(krn_name + ":" + brc_obj.tgt);
+            if (tgt_it == tgt_map.end())
+            {
+                continue;
+            }
+
             // branching instructions that have their target in the same file and line numbers are not considered
             // conditional branching
-            if (brc_obj.loc.file_name != tgt_map[brc_obj.tgt].file_name ||
-                brc_obj.loc.line_num != tgt_map[brc_obj.tgt].line_num)
+            if (brc_obj.loc.file_name != tgt_it->second.file_name ||
+                brc_obj.loc.line_num != tgt_it->second.line_num)
             {
 		std::cout << std::endl;
                 std::cout << "==== WARNING" << std::endl;
                 std::cout << "==== conditional branching detected in file " << brc_obj.loc.file_name
                           << "at line number " << brc_obj.loc.line_num << " of your code, "
                           << "with target branch: " << brc_obj.tgt << std::endl;
-                std::cout << "     (target branch starts at in file " << tgt_map[brc_obj.tgt].file_name
-                          << " at line number " << tgt_map[brc_obj.tgt].line_num << ")" << std::endl;
+                std::cout << "     (target branch starts at in file " << tgt_it->second.file_name
+                          << " at line number " << tgt_it->second.line_num << ")" << std::endl;
 
                 line_result = {
                     {"severity", "WARNING"},
@@ -54,8 +61,8 @@ json analysis_wavefront_divergence(
                    {"file_name", brc_obj.loc.file_name},
                    {"line_number", brc_obj.loc.line_num},
                    {"target_branch", brc_obj.tgt},
-                   {"target_branch_start_file_name", tgt_map[brc_obj.tgt].file_name},
-                   {"target_branch_start_line_number", tgt_map[brc_obj.tgt].line_num}
+                   {"target_branch_start_file_name", tgt_it->second.file_name},
+                   {"target_branch_start_line_number", tgt_it->second.line_num}
                 };
 
                 // TODO PC stall

@@ -38,6 +38,13 @@ parser_deadlock_detection(const std::string &filename)
                 krn_name = match[1].str();
             }
 
+            // Skip the assembly header before the first kernel symbol.
+            // Otherwise, the parser creates a map entry with an empty key.
+            if (krn_name.empty())
+            {
+                continue;
+            }
+
             if (std::regex_search(line, match, regex_FLAT("(?:flat|global)_atomic_cmpswap\\w*")) ||
                 std::regex_search(line, match, regex_MIMG("image_atomic_cmpswap\\w*", "([\\w\\[\\]:\\-]+)")) ||
                 std::regex_search(line, match, regex_MUBUF("buffer_atomic_cmpswap\\w*", "([\\w\\[\\]:\\-]+)")))

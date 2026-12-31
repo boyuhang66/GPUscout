@@ -19,11 +19,11 @@ json analysis_shared_memory(
 
         bool shared_recommend_flag = false;
 
-        // TODO check if this is happening
+        // Skip only the unnamed entry so later kernels are still processed.
         if (krn_name == "")
         {
-            break;
-       	}
+            continue;
+        }
 
 	std::cout << std::endl;      
         std::cout << "======================================================================"
@@ -126,7 +126,7 @@ json analysis_shared_memory(
                                 for (const auto& brc_obj : brc_map[krn_name])
                                 {
                                     if (brc_obj.tgt == gbl_ld_obj.brc &&
-                                        std::stoi(brc_obj.PC_offset) > std::stoi(gbl_ld_obj.PC_offset) &&
+                                        std::stoull(brc_obj.PC_offset, nullptr, 16) > std::stoull(gbl_ld_obj.PC_offset, nullptr, 16) &&
                                         brc_obj.loop)
                                     {
                                         inside_loop = true;

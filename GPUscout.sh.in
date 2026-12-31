@@ -12,6 +12,8 @@ usage() {
       echo "Usage (AMD): $0 [-h] [--dry_run] [--verbose] -t amd -e executable [-r rga_path] [-a] [-j]"
     fi
     echo "  -h | --help : Display this help."
+    echo "  --benchmark-metric-set old|new : Use the selected analysis and supplementary metric lists for evaluation."
+    echo "  --benchmark-collection-only : Stop before merging analyses, after dynamic data collection."
     echo "  --dry_run : performs only dry_run. A --dry_run will only analyse the SASS instructions. --dry_run will neither read warp stalls nor Nsight metrics "
     echo "  -v | --verbose : print more verbose output. "
     if [ "@VENDOR@" = "all" ]; then
@@ -91,11 +93,11 @@ done
 
 # Parse command-line options
 if [ "@VENDOR@" = "nvidia" ]; then
-  options=$(getopt -o hvt:e:c:a:jp -l help,dry_run,verbose,type:,executable:,cubin:,args:,sm_count:,json,performance,kernels:,analysis: -- "${normalized_args[@]}")
+  options=$(getopt -o hvt:e:c:a:jp -l help,dry_run,verbose,type:,executable:,cubin:,args:,sm_count:,json,performance,kernels:,analysis:,benchmark-metric-set:,benchmark-collection-only -- "${normalized_args[@]}")
 elif [ "@VENDOR@" = "amd" ]; then
-  options=$(getopt -o hvt:e:r:a:jp -l help,dry_run,verbose,type:,executable:,rga:,args:,sm_count:,json,performance,analysis: -- "${normalized_args[@]}")
+  options=$(getopt -o hvt:e:r:a:jp -l help,dry_run,verbose,type:,executable:,rga:,args:,sm_count:,json,performance,analysis:,benchmark-metric-set:,benchmark-collection-only -- "${normalized_args[@]}")
 else
-  options=$(getopt -o hvt:e:c:r:a:jp -l help,dry_run,verbose,type:,executable:,cubin:,rga:,args:,sm_count:,json,performance,kernels:,analysis: -- "${normalized_args[@]}")
+  options=$(getopt -o hvt:e:c:r:a:jp -l help,dry_run,verbose,type:,executable:,cubin:,rga:,args:,sm_count:,json,performance,kernels:,analysis:,benchmark-metric-set:,benchmark-collection-only -- "${normalized_args[@]}")
 fi
 
 if [ $? -ne 0 ]; then
@@ -118,6 +120,8 @@ sms=16
 kernels_arg=""
 analysis_arg=""
 nsys_hotspot_kernels_count="${pre_nsys_hotspot_kernels_count}"
+benchmark_metric_set=""
+benchmark_collection_only=false
 while true; do
     case "$1" in
         -h | --help)
@@ -169,6 +173,17 @@ while true; do
             kernels_arg="$2"
             shift 2
             ;;
+        --benchmark-metric-set)
+            case "$2" in
+                old|new) benchmark_metric_set="$2" ;;
+                *) echo "ERROR: --benchmark-metric-set expects old or new." >&2; exit 2 ;;
+            esac
+            shift 2
+            ;;
+        --benchmark-collection-only)
+            benchmark_collection_only=true
+            shift
+            ;;
         --analysis)
             analysis_arg="$2"
             shift 2
@@ -183,6 +198,10 @@ while true; do
             ;;
     esac
 done
+if [ "$benchmark_collection_only" = true ] && [ "$dry_run" = true ]; then
+    echo "ERROR: --benchmark-collection-only requires a profiling run." >&2
+    exit 2
+fi
 case "$vendor" in
     nvidia)
         valid_analyses=(
@@ -712,36 +731,124 @@ if [ "$vendor" = "nvidia" ]; then
 elif [ "$vendor" = "amd" ]; then
     cd "${gpuscout_tmp_dir}" || exit
 
-    # creating object file
-    echo "==== creating object file"
     start_static=$(date +%s.%N)
-    roc-obj-ls -v "${executable}" | \
-    awk '/amdgcn/{print $3}' | \
-    roc-obj-extract -o
-    #roc-obj-ls -v "${executable}" | \
-    #awk '/gfx90a/{print $3}' | \
-    #roc-obj-extract -o
 
-    object_file=$(find "$gpuscout_tmp_dir" -type f -name "*.co")
-    echo "TMP: $gpuscout_tmp_dir"
+    # creating object file
+    echo "==== Creating object file"
+    # roc-obj-ls -v "${executable}" | \
+    # awk '/amdgcn/{print $3}' | \
+    # roc-obj-extract -o
+
+    # Read the offload listing once. Several bundles can target the same GPU.
+    offloading=$(llvm-readobj --offloading "${executable}") || exit 1
 
     # Extracting mcpu name / LLVM target name
-    llvm_target_name=$(roc-obj-ls -v "${executable}" | \
-    awk '/amdgcn/ {match($0, /gfx[0-9a-f]+/); print substr($0, RSTART, RLENGTH)}')
+    # llvm_target_name=$(roc-obj-ls -v "${executable}" | \
+    llvm_target_name=$(awk '
+        /amdgcn/ && match($0, /gfx[0-9a-f]+/) {
+            print substr($0, RSTART, RLENGTH)
+        }
+    ' <<< "$offloading" | sort -u)
 
+    # The assembly and register analysis use one target architecture per run.
+    if [ -z "$llvm_target_name" ] || [[ "$llvm_target_name" == *$'\n'* ]]; then
+        echo "ERROR: Expected exactly one AMD GPU architecture in $executable." >&2
+        exit 1
+    fi
+
+    # Keep one URI per bundle. Bundles for the same GPU have different offsets.
+    mapfile -t bundle_uris < <(
+        awk '$1 ~ /amdgcn/ && $2 ~ /^file:\/\// && !seen[$2]++ {print $2}' \
+            <<< "$offloading"
+    )
+    object_files=()
+    # If there are multiple bundles, extract each one separately. Otherwise, use llvm-objcopy or clang-offload-bundler to extract the single bundle.
+    if [ "${#bundle_uris[@]}" -gt 1 ]; then
+        # Extract each device ELF separately using the byte range in its URI.
+        for bundle_uri in "${bundle_uris[@]}"; do
+            if [[ ! "$bundle_uri" =~ \#offset=([0-9]+)\&size=([0-9]+)$ ]]; then
+                echo "ERROR: Unsupported AMD offload bundle URI: $bundle_uri" >&2
+                exit 1
+            fi
+            offset="${BASH_REMATCH[1]}"
+            size="${BASH_REMATCH[2]}"
+
+            if [ "$size" -eq 0 ]; then
+                echo "ERROR: Empty AMD code object at offset $offset." >&2
+                exit 1
+            fi
+
+            # Give each module its own file for disassembly and live register analysis.
+            module=$(printf 'module-%03d' "$(( ${#object_files[@]} + 1 ))")
+            object_file="$gpuscout_tmp_dir/${module}.co"
+            dd if="$executable" of="$object_file" \
+                iflag=skip_bytes,count_bytes skip="$offset" count="$size" \
+                status=none || exit 1
+
+            object_files+=("$object_file")
+        done
+    else
+        object_file="$gpuscout_tmp_dir/${executable_filename}.co"
+        # Implement a fallback mechanism to handle cases where llvm-objcopy does not support the --dump-offload-bundle option.
+        if llvm-objcopy -h 2>&1 | grep -q -- '--dump-offload-bundle'; then
+            echo "llvm-objcopy supports --dump-offload-bundle"
+            bundle_uri="${bundle_uris[0]:-}"
+            if [ -z "$bundle_uri" ]; then
+                echo "ERROR: Failed to find AMD offload bundle URI." >&2
+                exit 1
+            fi
+
+            llvm-objcopy --dump-offload-bundle="$bundle_uri" || exit 1
+            tmp_file=$(find "$(dirname "$executable")" -maxdepth 1 -type f -name "*.co")
+            if [ -z "$tmp_file" ] || [[ "$tmp_file" == *$'\n'* ]]; then
+                echo "ERROR: Expected one extracted AMD code object." >&2
+                exit 1
+            fi
+            mv "$tmp_file" "$object_file" || exit 1
+        else
+            echo "llvm-objcopy does not support --dump-offload-bundle, using --dump-section=.hip_fatbin and clang-offload-bundler"
+            fatbin_file="$gpuscout_tmp_dir/${executable_filename}.fatbin"
+            llvm-objcopy --dump-section=.hip_fatbin="$fatbin_file" "${executable}" || exit 1
+            bundle_target=$(clang-offload-bundler --type=o --input="$fatbin_file" --list | awk '/amdgcn/ {print; exit}')
+            clang-offload-bundler --type=o --input="$fatbin_file" \
+                --output="$object_file" --targets="$bundle_target" --unbundle || exit 1
+            if [ ! -s "$object_file" ]; then
+                echo "ERROR: Failed to extract AMD GPU code object."
+                exit 1
+            fi
+            rm -f "$fatbin_file"
+        fi
+
+        object_files+=("$object_file")
+    fi
 
     # creating assembly file
-    echo "==== creating assembly file"
+    echo "==== Creating assembly file"
+    assembly="${gpuscout_tmp_dir}/${executable_filename}.s"
 
-    echo "Object File: $object_file, Executable File: ${executable_filename}, LLVM Target: ${llvm_target_name}"
-    #llvm-objdump -d --mcpu=gfx90a --source -l -C --symbolize-operands "$object_file" > "${executable_filename}".s
-    llvm-objdump -d --mcpu="${llvm_target_name}" --source -l --symbolize-operands "$object_file" > "${executable_filename}".s
+    # Append every module to the assembly file expected by the static parsers.
+    : > "$assembly" || exit 1
+    for object_file in "${object_files[@]}"; do
+        echo "Object File: $object_file, Executable File: ${executable_filename}, LLVM Target: ${llvm_target_name}"
+        #llvm-objdump -d --mcpu=gfx90a --source -l -C --symbolize-operands "$object_file" > "${executable_filename}".s
+        llvm-objdump -d --mcpu="${llvm_target_name}" --source -l \
+            --symbolize-operands "$object_file" >> "$assembly" || exit 1
+        printf '\n' >> "$assembly" || exit 1
+    done
+    echo "==== AMD code objects disassembled: ${#object_files[@]}"
 
-    # creating file containing register pressure information
+    # Creating files containing register pressure information.
     echo "==== creating file containing register pressure information "
-    mkdir livereg
-    "$rga" -s bin --livereg livereg/9_73_23_42_${executable_filename}-vgpr.txt --co "$object_file" # 9_73_23_42 to make kernel name extraction easier
-    "$rga" -s bin --livereg-sgpr livereg/9_73_23_42_${executable_filename}-sgpr.txt --co "$object_file"
+    livereg_dir="${gpuscout_tmp_dir}/livereg"
+    mkdir -p "$livereg_dir"
+    for co in "${object_files[@]}"; do
+      module="${co##*/}"
+      # 9_73_23_42 makes kernel name extraction easier.
+      # Include the module name so each code object has its own output files.
+      prefix="${livereg_dir}/9_73_23_42_${executable_filename}-${module%.co}"
+      "$rga" -s bin --livereg "${prefix}-vgpr.txt" --co "$co" || exit 1
+      "$rga" -s bin --livereg-sgpr "${prefix}-sgpr.txt" --co "$co" || exit 1
+    done
 
     end_static=$(date +%s.%N)
     static_time=$(awk "BEGIN {print $end_static - $start_static}")
@@ -749,18 +856,28 @@ fi
 
 
 
+if [ -n "$benchmark_metric_set" ]; then
+    echo "Benchmark metric set: $benchmark_metric_set"
+fi
+
 # Get the measurements and analysis from the measurements script
 echo "Measurements and Analysis . . . . . . . . . . . . . . . (${gpuscout_dir}/analysis_$vendor/measurements.sh)"
 source ${gpuscout_dir}/analysis_$vendor/measurements.sh
 
 # Exit
-echo -e "Profiling complete! Starting cleanup . . . . . . . . . . . . . . . . . . . ."
+if [ "$benchmark_collection_only" = true ]; then
+    echo "Benchmark collection complete. Starting cleanup."
+else
+    echo -e "Profiling complete! Starting cleanup . . . . . . . . . . . . . . . . . . . ."
+fi
 
 # TODO: uncomment this line when debugging
 rm -rf ${gpuscout_output_dir}
 
 # Remove the PC sampling files generate before release/production, else keep them for debug
-# rm $PWD/sampling_utilities/sampling_continuous/*_pcsampling_*.dat
-# rm $PWD/sampling_utilities/sampling_utility/pcsampling_$file_name.txt
+if [ "$vendor" = "nvidia" ]; then
+    rm $PWD/sampling_utilities/sampling_continuous/*_pcsampling_*.dat
+    rm $PWD/sampling_utilities/sampling_utility/pcsampling_${run_prefix}.txt
+fi
 
 exit 0

@@ -102,6 +102,16 @@ parser_atomic_instruction(const std::string &filename)
                 brc_vec.clear();
 
                 krn_name = match[1].str();
+                // Branch labels can be reused by the next kernel.
+                lbl_vec.clear();
+                cur_brc.clear();
+            }
+
+            // Skip the assembly header before the first kernel symbol.
+            // Otherwise, the parser creates a map entry with an empty key.
+            if (krn_name.empty())
+            {
+                continue;
             }
 
             if (std::regex_search(line, match, regex_loc))

@@ -56,29 +56,24 @@ parser_restrict(const std::string &filename)
                 krn_name = match[1].str();
             }
 
+            // Skip the assembly header before the first kernel symbol.
+            // Otherwise, the parser creates a map entry with an empty key.
+            if (krn_name.empty())
+            {
+                continue;
+            }
+
             if (std::regex_search(line, match, regex_loc))
             {
                 loc_obj.line_num = std::stoi(match[2].str());
                 loc_obj.file_name = match[1].str();
             }
 
-            RegexKind hit = RegexKind::NONE;
-            /*
             if (std::regex_search(line, match, regex_FLAT("(global_load\\w*)")) ||
                 std::regex_search(line, match, regex_MIMG("(image_load\\w*)", "((?!s\\[0:3\\])[\\w\\[\\]:\\-]+)")) ||
                 std::regex_search(line, match, regex_MUBUF("(buffer_load\\w*)", "((?!s\\[0:3\\])[\\w\\[\\]:\\-]+)")) ||
                 std::regex_search(line, match, regex_MTBUF("(tbuffer_load_format\\w*)",
                                                            "((?!s\\[0:3\\])[\\w\\[\\]:\\-]+)")))
-            */
-            if (std::regex_search(line, match, regex_FLAT("(global_load\\w*)"))
-                    ? (hit = RegexKind::FLAT, true)
-                : std::regex_search(line, match, regex_MIMG("(image_load\\w*)", "((?!s\\[0:3\\])[\\w\\[\\]:\\-]+)"))
-                    ? (hit = RegexKind::MIMG, true)
-                : std::regex_search(line, match, regex_MUBUF("(buffer_load\\w*)", "((?!s\\[0:3\\])[\\w\\[\\]:\\-]+)"))
-                    ? (hit = RegexKind::MUBUF, true)
-                : std::regex_search(line, match, regex_MTBUF("(tbuffer_load_format\\w*)", "((?!s\\[0:3\\])[\\w\\[\\]:\\-]+)"))
-                    ? (hit = RegexKind::MTBUF, true)
-                : false)
             {
                 std::string vdst = match[2].str();
 
@@ -95,25 +90,8 @@ parser_restrict(const std::string &filename)
                     reg_obj.reg_num = vdst;
                     reg_obj.loc = loc_obj;
 
-                    // set PCoffset relative to captured instruction type because of different group
-                    // Group in regex - Flat: 5, Mimg: 5, Mubuf: 4, Mtbuf: 4
-                    int pc_index = 0;
-                    switch (hit) {
-                        case RegexKind::FLAT:
-                            pc_index = 6;
-                            break;
-                        case RegexKind::MIMG:
-                            pc_index = 8;
-                            break;
-                        case RegexKind::MUBUF:
-                            pc_index = 7;
-                            break;
-                        case RegexKind::MTBUF:
-                            pc_index = 7;
-                            break;
-                        default: break;
-                    }
-                    reg_obj.PC_offset = match[pc_index].str();
+                    // The PC precedes the instruction encoding in all four load patterns.
+                    reg_obj.PC_offset = match[match.size() - 2].str();
 
                     reg_vec.push_back(reg_obj);
                 }

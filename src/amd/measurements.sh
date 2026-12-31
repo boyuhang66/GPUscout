@@ -79,6 +79,59 @@ if [ "$dry_run" = false ]; then
     17.5.10
   )
 
+  # Replace only the per-analysis requests for the alternate experiment.
+  if [ "$benchmark_metric_set" = new ]; then
+      _metrics_register_spilling=(
+        15.2.0  # Address processor total instructions
+        15.2.5  # Spill/stack instructions
+        15.3.0  # Spill/stack processing cycles
+        16.2.0  # vL1D stalled on L2 data
+        16.2.1  # vL1D stalled on L2 request
+        6.2.3   # Scratch stall rate
+        2.1.15  # Wavefront occupancy (percent of peak)
+        7.2.4   # Wavefront dependency wait cycles per cycle
+      )
+      _metrics_restrict=(
+        15.2.2  # Global/generic read instructions
+        7.1.5   # VGPRs
+        7.1.7   # SGPRs
+        2.1.15  # Wavefront occupancy (percent of peak)
+      )
+      _metrics_vectorized_load=(
+        15.2.2  # Global/generic read instructions
+        15.1.0  # Address processing unit busy
+        2.1.15  # Wavefront occupancy (percent of peak)
+        7.2.4   # Wavefront dependency wait cycles per cycle
+      )
+      _metrics_atomic_instruction=(
+        15.2.1  # Global/generic instructions
+        15.2.4  # Global/generic atomic instructions
+        12.2.5  # LDS atomic return cycles
+        16.3.3  # Incoming vL1D atomic requests
+        16.2.4  # vL1D tag RAM atomic stalls
+        16.3.12 # vL1D-L2 atomic requests
+        17.2.7  # L2-Fabric atomic traffic share
+        17.6.10 # L2-Fabric atomic requests
+        7.2.4   # Wavefront dependency wait cycles per cycle
+      )
+      _metrics_wavefront_divergence=(
+        11.2.6  # VALU active threads
+      )
+      _metrics_shared_memory=(
+        15.2.2  # Global/generic read instructions
+        16.3.5  # vL1D hit rate
+        16.3.13 # vL1D access latency
+        12.1.0  # LDS utilization
+        12.1.3  # LDS bank conflict rate
+        7.2.4   # Wavefront dependency wait cycles per cycle
+      )
+      _metrics_datatype_conversion=(
+        10.2.14 # Conversion instructions
+        10.1.0  # VALU instructions
+        11.2.3  # VALU utilization
+      )
+  fi
+
   for analysis in "${enabled_analyses[@]}"; do
     if ! array_contains "${analysis}" "${valid_analyses[@]}"; then
         echo "ERROR: Unknown analysis name in enabled_analyses: $analysis"
@@ -91,7 +144,37 @@ if [ "$dry_run" = false ]; then
     _add_metrics "${current_metrics[@]}"
   done
 
-  if [ "$json" = true ]; then
+  if [ "$benchmark_metric_set" = new ]; then
+    _metrics_data_flow_graph=(
+      12.2.0  # LDS instructions
+      15.2.2  # Global/generic read instructions
+      15.2.3  # Global/generic write instructions
+      15.2.4  # Global/generic atomic instructions
+      15.2.6  # Spill/stack read instructions
+      15.2.7  # Spill/stack write instructions
+      10.1.5  # Scalar memory instructions
+      14.2.5  # Incoming sL1D read requests
+      14.2.4  # sL1D hit rate
+      14.2.0  # Total incoming sL1D requests
+      14.3.1  # sL1D-L2 read requests
+      14.3.2  # sL1D-L2 write requests
+      14.3.3  # sL1D-L2 atomic requests
+      16.3.5  # vL1D hit rate
+      16.3.10 # vL1D-L2 read requests
+      16.3.11 # vL1D-L2 write requests
+      16.3.12 # vL1D-L2 atomic requests
+      17.3.7  # L2 hit rate
+      # 17.6.0  # Fabric 32-byte read requests
+      # 17.6.1  # Fabric 64-byte read requests
+      # 17.6.5  # Fabric 32-byte write and atomic requests
+      # 17.6.7  # Fabric 64-byte write and atomic requests
+      17.6.3  # Local HBM read requests
+      17.6.8  # Local HBM write and atomic requests
+      17.6.4  # Remote read requests
+      17.6.9  # Remote write and atomic requests
+    )
+    _add_metrics "${_metrics_data_flow_graph[@]}"
+  elif [ "$benchmark_metric_set" = old ] || [ "$json" = true ]; then
     _add_metrics "${_metrics_json_export[@]}"
   fi
 
@@ -104,68 +187,80 @@ if [ "$dry_run" = false ]; then
   if [ "$amd_metrics_required" = true ]; then
     echo "==== collecting kernel profiling data"
     start_metrics=$(date +%s.%N)
-    # Filter required metrics mapped to hardware block for rocprof-compute profile 3.0.0 with -b option
-    declare -A _metric_profile_block=(
-        [7.2.4]="SQ"
-        [10.1.6]="SQ"
-        [10.2.14]="SQ"
-        [11.2.5]="SQ"
-        [12.1.0]="SQ"
-        [12.1.1]="SQ"
-        [12.1.3]="SQ"
-        [12.2.5]="SQ"
-        [15.1.9]="TA"
-        [15.1.13]="TA"
-        [16.3.3]="TCP"
-        [16.3.5]="TCP"
-        [17.2.7]="TCC"
-        [17.3.1]="TCC"
-        [17.3.4]="TCC"
-        [17.5.10]="TCC"
-    )
-
-    _profile_blocks_set=()
-    for metric_id in "${_metrics_set[@]}"; do
-        block="${_metric_profile_block[$metric_id]:-}"
-
-        if [ -z "$block" ]; then
-            echo "ERROR: No AMD hardware block mapping for metric ID $metric_id"
-            exit 1
-        fi
-
-        if ! array_contains "$block" "${_profile_blocks_set[@]}"; then
-            _profile_blocks_set+=("$block")
-        fi
-    done
-
-    profile_help=$(rocprof-compute profile --help 2>&1)
-    # Determine whether the current version of rocprof-compute profile supports filtering by metric IDs or only by hardware blocks.
-    declare -a profile_filter_arguments=()
-    if printf '%s\n' "$profile_help" | grep -Eqi 'metric([[:space:]]+|-)id'; then
-        profile_filter_arguments=(
-            -b
-            "${_metrics_set[@]}"
-        )
-
-        echo "AMD profile filter mode: metric IDs"
+    if [ -n "$benchmark_metric_set" ]; then
+      profile_filter_arguments=(-b "${_metrics_set[@]}")
     else
-        profile_filter_arguments=(
-            -b
-            "${_profile_blocks_set[@]}"
-        )
+      # Filter required metrics mapped to hardware block for rocprof-compute profile 3.0.0 with -b option
+      declare -A _metric_profile_block=(
+          [7.2.4]="SQ"
+          [10.1.6]="SQ"
+          [10.2.14]="SQ"
+          [11.2.5]="SQ"
+          [12.1.0]="SQ"
+          [12.1.1]="SQ"
+          [12.1.3]="SQ"
+          [12.2.5]="SQ"
+          [15.1.9]="TA"
+          [15.1.13]="TA"
+          [16.3.3]="TCP"
+          [16.3.5]="TCP"
+          [17.2.7]="TCC"
+          [17.3.1]="TCC"
+          [17.3.4]="TCC"
+          [17.5.10]="TCC"
+      )
 
-        echo "AMD profile filter mode: hardware blocks"
-        echo "Required AMD hardware blocks: ${_profile_blocks_set[*]}"
+      _profile_blocks_set=()
+      for metric_id in "${_metrics_set[@]}"; do
+          block="${_metric_profile_block[$metric_id]:-}"
+
+          if [ -z "$block" ]; then
+              echo "ERROR: No AMD hardware block mapping for metric ID $metric_id"
+              exit 1
+          fi
+
+          if ! array_contains "$block" "${_profile_blocks_set[@]}"; then
+              _profile_blocks_set+=("$block")
+          fi
+      done
+
+      profile_help=$(rocprof-compute profile --help 2>&1)
+      # Determine whether the current version of rocprof-compute profile supports filtering by metric IDs or only by hardware blocks.
+      declare -a profile_filter_arguments=()
+      if printf '%s\n' "$profile_help" | grep -Eqi 'metric([[:space:]]+|-)id'; then
+          profile_filter_arguments=(
+              -b
+              "${_metrics_set[@]}"
+          )
+
+          echo "AMD profile filter mode: metric IDs"
+      else
+          profile_filter_arguments=(
+              -b
+              "${_profile_blocks_set[@]}"
+          )
+
+          echo "AMD profile filter mode: hardware blocks"
+          echo "Required AMD hardware blocks: ${_profile_blocks_set[*]}"
+      fi
+
+
     fi
-
+    printf 'AMD requested metric IDs: %s\n' "${_metrics_set[*]}"
 
     # creating profiling data
     rm -rf "workloads/$executable_filename" # Clear possible previous workloads folder TODO: Can be uncommented when not debugging
-    rocprof-compute profile --name "$executable_filename" --no-roof --quiet "${profile_filter_arguments[@]}" -- "$executable" "$args"
+    if ! rocprof-compute profile --name "$executable_filename" --no-roof --quiet "${profile_filter_arguments[@]}" -- "$executable" "$args"; then
+        echo "ERROR: AMD metric profiling failed." >&2
+        exit 1
+    fi
 
     gpu_name=$(ls "workloads/$executable_filename/")
     # get the number of kernels and their respective kernel names in the executable
-    analysis_output=$(rocprof-compute analyze -p "workloads/$executable_filename/$gpu_name/" --list-stats)
+    if ! analysis_output=$(rocprof-compute analyze -p "workloads/$executable_filename/$gpu_name/" --list-stats); then
+        echo "ERROR: AMD kernel enumeration failed." >&2
+        exit 1
+    fi
 
     #  Depending on the ROCm compiler/profiler version, rocprof-compute --list-stats may report an AMDHSA kernel-descriptor symbol whose demangled name ends with"[clone .kd]". 
     #  Parse the complete Kernel_Name table cell instead of assuming that the kernel name ends with ")". see https://llvm.org/docs/AMDGPUUsage.html?#amdhsa-kernel-name
@@ -232,13 +327,20 @@ if [ "$dry_run" = false ]; then
 
         if [ "$legacy_analyze_output" = true ]; then
             # rocprofiler-compute 3.0.0 prints the report to stdout.
-            rocprof-compute "${analyze_arguments[@]}" > "${output_file}.txt"
+            if ! rocprof-compute "${analyze_arguments[@]}" > "${output_file}.txt"; then
+                echo "ERROR: AMD metric report failed for $display_kernel_name." >&2
+                exit 1
+            fi
         else
             # Newer versions can create and name the text report themselves.
-            rocprof-compute "${analyze_arguments[@]}" \
-                --output-name "$output_file" \
-                --output-format txt \
-                > /dev/null
+            if ! rocprof-compute "${analyze_arguments[@]}" --output-name "$output_file" --output-format txt > /dev/null; then
+                echo "ERROR: AMD metric report failed for $display_kernel_name." >&2
+                exit 1
+            fi
+        fi
+        if [ -n "$benchmark_metric_set" ] && [ ! -s "${output_file}.txt" ]; then
+            echo "ERROR: No AMD metric report was produced: ${output_file}.txt" >&2
+            exit 1
         fi
     done
 
@@ -286,6 +388,12 @@ if [ "$dry_run" = false ]; then
       pcsampling_time=0
       echo "==== no GPU on this system supports hardware-based (stochastic) PC sampling"
   fi
+fi
+
+if [ "$benchmark_collection_only" = true ]; then
+    echo "Time for PC Sampling:          ${pcsampling_time:-0}s"
+    echo "Time for Metrics Collection:   ${metrics_time:-0}s"
+    return 0
 fi
 
 #### Perform analysis on the collected data ####
@@ -428,7 +536,7 @@ if [ "$json" = true ]; then
     echo "======================================================================================================"
     echo "==== generating JSON output"
     # ./save_to_json ${gpuscout_output_dir} ${gpuscout_tmp_dir}/result-${run_prefix} ${gpuscout_tmp_dir}/nvdisasm-executable-${executable_filename}-sass.txt ${gpuscout_tmp_dir}/nvdisasm-registers-executable-${executable_filename}-sass.txt ${gpuscout_tmp_dir}/nvdisasm-executable-${executable_filename}-ptx.txt ${gpuscout_tmp_dir}/pcsampling_${executable_filename}.txt
-    ./save_to_json ${gpuscout_output_dir} ${gpuscout_tmp_dir}/result-${run_prefix} "${assembly}" "${metrics_dir}" "$livereg_dir"
+    time ./save_to_json ${gpuscout_output_dir} ${gpuscout_tmp_dir}/result-${run_prefix} "${assembly}" "${metrics_dir}" "$livereg_dir"
 fi
 
 end_analysis=$(date +%s.%N)
@@ -441,6 +549,7 @@ if [ "$dry_run" = false ]; then
     echo "Time for Metrics Collection:   ${metrics_time}s"
 fi
 echo "Time for Merging Analysis:     ${analysis_time}s"
+echo "Total Time:                    $(awk "BEGIN {print $static_time + $pcsampling_time + $metrics_time + $analysis_time}")s"
 echo "======================================================================================================"
 
 cd ..

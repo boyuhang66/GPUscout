@@ -18,10 +18,10 @@ json analysis_atomic_instruction(
             {"occurrences", json::array()},
         };
 
-        // TODO check if this is happening
+        // Skip only the unnamed entry so later kernels are still processed.
         if (krn_name == "")
         {
-            break;
+            continue;
         }
 
 	    std::cout << std::endl;
@@ -54,7 +54,7 @@ json analysis_atomic_instruction(
                 for (const auto& brc_obj : brc_map[krn_name])
                 {
                     if (brc_obj.tgt == gbl_atom_obj.brc &&
-                        std::stoi(brc_obj.PC_offset) > std::stoi(gbl_atom_obj.PC_offset) &&
+                        std::stoull(brc_obj.PC_offset, nullptr, 16) > std::stoull(gbl_atom_obj.PC_offset, nullptr, 16) &&
                         brc_obj.loop)
                     {
                         inside_loop = true;
@@ -104,7 +104,7 @@ json analysis_atomic_instruction(
                 for (const auto& brc_obj : brc_map[krn_name])
                 {
                     if (brc_obj.tgt == shr_atom_obj.brc &&
-                        std::stoi(brc_obj.PC_offset) > std::stoi(shr_atom_obj.PC_offset) &&
+                        std::stoull(brc_obj.PC_offset, nullptr, 16) > std::stoull(shr_atom_obj.PC_offset, nullptr, 16) &&
                         brc_obj.loop)
                     {
                         inside_loop = true;

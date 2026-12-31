@@ -100,6 +100,15 @@ parser_shared_memory(const std::string &filename)
                 brc_vec.clear();
 
                 krn_name = match[1].str();
+                // Branch labels can be reused by the next kernel.
+                lbl_vec.clear();
+            }
+
+            // Skip the assembly header before the first kernel symbol.
+            // Otherwise, the parser creates a map entry with an empty key.
+            if (krn_name.empty())
+            {
+                continue;
             }
 
             if (std::regex_search(line, match, regex_loc))
@@ -244,7 +253,7 @@ parser_shared_memory(const std::string &filename)
                 for (const auto& j : vdata)
                 {
                     int cnt_to_shrd_mem_st = 0;
-                    if (iters.find(j) == iters.end())
+                    if (iters.find(j) != iters.end())
                     {
                         auto gbl_ld = iters[j]->gbl_ld;
                         for (auto it = gbl_ld.rbegin(); it != gbl_ld.rend(); ++it)

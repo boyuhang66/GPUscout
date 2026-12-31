@@ -18,9 +18,10 @@ json analysis_restrict(
             {"occurrences", json::array()}
         };
         
+        // Skip only the unnamed entry so later kernels are still processed.
         if (krn_name == "")
         {
-            break;
+            continue;
         }
 
 	    std::cout << std::endl;
