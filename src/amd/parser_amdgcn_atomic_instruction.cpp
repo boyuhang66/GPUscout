@@ -107,6 +107,13 @@ parser_atomic_instruction(const std::string &filename)
                 krn_name = match[1].str();
             }
 
+            // Skip the assembly header before the first kernel symbol.
+            // Otherwise, the parser creates a map entry with an empty key.
+            if (krn_name.empty())
+            {
+                continue;
+            }
+
             if (std::regex_search(line, match, regex_loc))
             {
                 loc_obj.line_num = std::stoi(match[2].str());
@@ -213,10 +220,10 @@ json build_static_atomic_instruction_result(const std::unordered_map<std::string
 
     for (const auto& [krn_name, atom_obj] : atom_map)
     {
-        // TODO check if this is happening
+        // Skip only the unnamed entry so later kernels are still processed.
         if (krn_name == "")
         {
-            break;
+            continue;
         }
 
         json krn_result = {
@@ -234,8 +241,9 @@ json build_static_atomic_instruction_result(const std::unordered_map<std::string
             {
                 for (const auto& brc_obj : brc_it->second)
                 {
+                    // PC offsets are in hex format, convert to decimal for comparison
                     if (brc_obj.tgt == gbl_atom_obj.brc &&
-                        std::stoi(brc_obj.PC_offset) > std::stoi(gbl_atom_obj.PC_offset) &&
+                        std::stoull(brc_obj.PC_offset, nullptr, 16) > std::stoull(gbl_atom_obj.PC_offset, nullptr, 16) &&
                         brc_obj.loop)
                     {
                         inside_loop = true;
@@ -263,8 +271,9 @@ json build_static_atomic_instruction_result(const std::unordered_map<std::string
                 // loop through all branch instructions in the kernel
                 for (const auto& brc_obj : brc_it->second)
                 {
+                    // PC offsets are in hex format, convert to decimal for comparison
                     if (brc_obj.tgt == shr_atom_obj.brc &&
-                        std::stoi(brc_obj.PC_offset) > std::stoi(shr_atom_obj.PC_offset) &&
+                        std::stoull(brc_obj.PC_offset, nullptr, 16) > std::stoull(shr_atom_obj.PC_offset, nullptr, 16) &&
                         brc_obj.loop)
                     {
                         inside_loop = true;

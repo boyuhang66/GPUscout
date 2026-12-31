@@ -39,6 +39,13 @@ parser_deadlock_detection(const std::string &filename)
                 krn_name = match[1].str();
             }
 
+            // Skip the assembly header before the first kernel symbol.
+            // Otherwise, the parser creates a map entry with an empty key.
+            if (krn_name.empty())
+            {
+                continue;
+            }
+
             if (std::regex_search(line, match, regex_FLAT("(?:flat|global)_atomic_cmpswap\\w*")) ||
                 std::regex_search(line, match, regex_MIMG("image_atomic_cmpswap\\w*", "([\\w\\[\\]:\\-]+)")) ||
                 std::regex_search(line, match, regex_MUBUF("buffer_atomic_cmpswap\\w*", "([\\w\\[\\]:\\-]+)")))
@@ -94,10 +101,10 @@ json build_static_deadlock_detection_result(const std::unordered_map<std::string
 
     for (const auto& [krn_name, deadlock] : deadlock_map)
     {
-        // TODO: check if this is happening
+        // Skip only the unnamed entry so later kernels are still processed.
         if (krn_name.empty())
         {
-            break;
+            continue;
         }
 
         json krn_result;

@@ -94,6 +94,13 @@ parser_register_spilling(const std::string &filename)
                 krn_name = match[1].str();
             }
 
+            // Skip the assembly header before the first kernel symbol.
+            // Otherwise, the parser creates a map entry with an empty key.
+            if (krn_name.empty())
+            {
+                continue;
+            }
+
             if (std::regex_search(line, match, regex_loc))
             {
                 loc_obj.line_num = std::stoi(match[2].str());
@@ -207,10 +214,10 @@ json build_static_register_spilling_result(const std::unordered_map<std::string,
             {"occurrences", json::array()}
         };
 
-        // TODO: check if this is happening
+        // Skip only the unnamed entry so later kernels are still processed.
         if (krn_name == "")
         {
-            break;
+            continue;
         }
 
         for (const auto& mem_obj : mem_vec)
@@ -221,6 +228,8 @@ json build_static_register_spilling_result(const std::unordered_map<std::string,
             }
 
             json line_result = {
+                // Match the CLI warning for each potential spill.
+                {"severity", "WARNING"},
                 {"file_name", mem_obj.loc.file_name},
                 {"line_number", mem_obj.loc.line_num},
                 {"pc_offset", mem_obj.PC_offset},

@@ -16,10 +16,10 @@ json analysis_vectorized_load(
 
     for (auto& [krn_name, krn_result] : result.items())
     {
-        // TODO check if this is happening
+        // Skip only the unnamed entry so later kernels are still processed.
         if (krn_name == "")
         {
-            break;
+            continue;
         }
 
         std::cout << std::endl;

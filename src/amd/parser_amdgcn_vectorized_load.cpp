@@ -56,6 +56,13 @@ parser_vectorized_load(const std::string &filename)
                 krn_name = match[1].str();
             }
 
+            // Skip the assembly header before the first kernel symbol.
+            // Otherwise, the parser creates a map entry with an empty key.
+            if (krn_name.empty())
+            {
+                continue;
+            }
+
             if (std::regex_search(line, match, regex_loc))
             {
                 loc_obj.line_num = std::stoi(match[2].str());
@@ -269,9 +276,10 @@ json build_static_vectorized_load_result(const std::unordered_map<std::string, i
 
     for (const auto& [krn_name_1, ld_cnt] : ld_cnt_map)
     {
+        // Skip only the unnamed entry so later kernels are still processed.
         if (krn_name_1 == "")
         {
-            break;
+            continue;
         }
 
         json krn_result = {

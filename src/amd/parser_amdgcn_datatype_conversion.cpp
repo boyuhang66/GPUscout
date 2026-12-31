@@ -65,6 +65,13 @@ parser_datatype_conversion(const std::string &filename)
                 krn_name = match[1].str();
             }
 
+            // Skip the assembly header before the first kernel symbol.
+            // Otherwise, the parser creates a map entry with an empty key.
+            if (krn_name.empty())
+            {
+                continue;
+            }
+
             if (std::regex_search(line, match, regex_loc))
             {
                 loc_obj.line_num = std::stoi(match[2].str());
@@ -124,10 +131,10 @@ json build_static_datatype_conversion_result(const std::unordered_map<std::strin
 
     for (const auto& [krn_name, conv_obj] : conv_map)
     {
-        // TODO: check if this is happening
+        // Skip only the unnamed entry so later kernels are still processed.
         if (krn_name.empty())
         {
-            break;
+            continue;
         }
 
         json krn_result = {
