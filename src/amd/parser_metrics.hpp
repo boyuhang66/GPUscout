@@ -152,6 +152,15 @@ std::unordered_map<std::string, mtc> parser_metrics(const std::string &dir, cons
                     while (std::getline(file, line)) 
 		            {
                         // Metrics parsing
+                        // Use the GPUscout kernel symbol when the report provides it.
+                        const std::string kernel_prefix = "GPUscout kernel: ";
+                        if (line.rfind(kernel_prefix, 0) == 0)
+                        {
+                            krn_name = line.substr(kernel_prefix.size());
+                            krn_name_set = !krn_name.empty();
+                            continue;
+                        }
+                        
                         parse_metric_row(line, mtc_obj);
 
 			            std::smatch line_match;

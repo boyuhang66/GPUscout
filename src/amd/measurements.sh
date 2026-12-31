@@ -1,4 +1,9 @@
 #!/bin/bash
+
+# Split workload arguments before forwarding them to ROCm profilers.
+workload_args=()
+read -r -a workload_args <<< "${args:-}"
+
 # This script is used to collect dynamic profiling data for AMD GPUs using rocprof-compute and perform various analyses on the collected data.
 echo "======================================================================================================"
 ########################################################################
@@ -149,6 +154,7 @@ echo "Enabled AMD analyses: $(join_by_comma "${enabled_analyses[@]}")"
 #### Build candidate kernel->analyses mapping ####
 candidate_kernels=()
 declare -A kernel_analyses=()
+declare -A kernel_symbols=()
 if ! command -v jq >/dev/null 2>&1; then
   echo "ERROR: jq is required to read AMD static analysis results." >&2
   exit 1
@@ -161,8 +167,10 @@ for analysis in "${enabled_analyses[@]}"; do
     exit 1
   fi
 
-  while IFS= read -r kernel; do
+
+  while IFS=$'\t' read -r kernel symbol; do
     [ -z "$kernel" ] && continue
+    kernel_symbols["$kernel"]="$symbol"
     # First time this candidate kernel is encountered.
     if [ -z "${kernel_analyses[$kernel]+x}" ]; then
       candidate_kernels+=("$kernel")
@@ -170,7 +178,7 @@ for analysis in "${enabled_analyses[@]}"; do
     else
       kernel_analyses["$kernel"]+=" $analysis"
     fi
-  done < <( jq -r '.candidate_kernels[].demangled' "$static_result_file")
+  done < <( jq -r '.candidate_kernels[] | [.demangled, .name] | @tsv' "$static_result_file")
 done
 
 ########################################################################
@@ -362,6 +370,48 @@ echo "==========================================================================
     start_metrics=$(date +%s.%N)
     rm -rf workloads
     rm -rf metrics/workloads
+    # Trace the workload once before collecting counters for individual kernels.
+    # This run is included in Metrics Collection time.
+    declare -A dispatched_kernels=()
+    trace_dir=$(mktemp -d "$gpuscout_tmp_dir/kernel-trace.XXXXXX") || exit 1
+    echo "==== Tracing AMD kernel dispatches before metric collection"
+    if ! rocprofv3 --kernel-trace --mangled-kernels --output-format csv \
+        --output-directory "$trace_dir" -- "$executable" "${workload_args[@]}" \
+        > "$trace_dir/trace.log" 2>&1; then
+      cat "$trace_dir/trace.log" >&2
+      echo "ERROR: AMD kernel trace failed." >&2
+      exit 1
+    fi
+
+    # Read all trace CSVs because rocprofv3 can write into subdirectories.
+    dispatched_symbols=$(python3 - "$trace_dir" <<'PYTHON'
+import csv
+import sys
+from pathlib import Path
+
+symbols = set()
+for path in Path(sys.argv[1]).rglob("*kernel_trace.csv"):
+    with path.open(encoding="utf-8-sig", newline="") as stream:
+        rows = csv.DictReader(stream)
+        if "Kernel_Name" not in (rows.fieldnames or ()):
+            sys.exit(f"ERROR: Missing Kernel_Name column in {path}")
+        for row in rows:
+            name = (row["Kernel_Name"] or "").strip()
+            if name:
+                symbols.add(name[:-3] if name.endswith(".kd") else name)
+
+if not symbols:
+    sys.exit("ERROR: No kernel dispatches found in AMD kernel trace.")
+
+for symbol in sorted(symbols):
+    print(symbol)
+PYTHON
+    ) || exit 1
+
+    while IFS= read -r symbol; do
+      dispatched_kernels["$symbol"]=1
+    done <<< "$dispatched_symbols"
+
     declare -A kernel_profile_name=()
     profile_index=0
     # profile each candidate kernel given by the correspponding metrics
@@ -372,9 +422,21 @@ echo "==========================================================================
         echo  "Skipping metric collection for kernel '$kernel': no metrics required."
         continue
       fi
+      # Collect counters only for static candidates dispatched by this workload.
+      symbol="${kernel_symbols[$kernel]:-}"
+      if [ -z "$symbol" ]; then
+        echo "ERROR: Missing static kernel symbol for '$kernel'." >&2
+        exit 1
+      fi
+      symbol="${symbol%.kd}"
+      if [ -z "${dispatched_kernels[$symbol]:-}" ]; then
+        echo "Skipping metric collection for '$kernel': no matching AMD dispatch."
+        continue
+      fi
+
       read -r -a current_kernel_metrics <<< "$metrics_string"
       profile_name="${executable_filename}_candidate_${profile_index}"
-      kernel_profile_name["$kernel"]="$profile_name"
+      # kernel_profile_name["$kernel"]="$profile_name"
 
       # Use only the function name for rocprof-compute kernel filtering.
       # The complete demangled signature may contain regex-special characters such as '(', ')' and '*', which can prevent the kernel from matching.
@@ -386,11 +448,27 @@ echo "==========================================================================
       echo "Kernel analyses: ${kernel_analyses[$kernel]}"
       echo "Metrics: ${current_kernel_metrics[*]}"
       # creating profiling data
-      if ! rocprof-compute profile --name "$profile_name" -k "$kernel_filter" --no-roof --quiet -b "${current_kernel_metrics[@]}" -- "$executable" "$args"; then
-        echo "ERROR: Metric profiling failed for kernel: $kernel" >&2
-        exit 1
-      fi
       profile_index=$((profile_index + 1))
+      profile_log="$gpuscout_tmp_dir/${profile_name}.log"
+
+      profile_rc=0
+      rocprof-compute profile --name "$profile_name" -k "$kernel_filter" \
+          --no-roof -b "${current_kernel_metrics[@]}" -- "$executable" "${workload_args[@]}" \
+          >"$profile_log" 2>&1 || profile_rc=$?
+
+      # Check for the specific case where no counter CSV files were generated, which indicates that the kernel did not produce any metric data. In this case, skip the metric analysis for this kernel.
+      if grep -Fq 'due to no counter csv files generated' "$profile_log" &&
+          grep -Fq 'No data available after processing all files' "$profile_log"; then
+          echo "WARNING: No counter data for '$kernel'. Skipping metric analysis." >&2
+          continue
+      fi
+
+      if [ "$profile_rc" -ne 0 ]; then
+          cat "$profile_log" >&2
+          exit "$profile_rc"
+      fi
+
+      kernel_profile_name["$kernel"]="$profile_name"
     done
 
     # Analyze the already kernel-filtered workloads
@@ -427,6 +505,10 @@ echo "==========================================================================
         if ! rocprof-compute "${analyze_arguments[@]}" --output-name "$output_file" --output-format txt > /dev/null; then
           echo "ERROR: Metric analysis failed for kernel: $kernel" >&2
           exit 1
+        fi
+        if [ -s "${output_file}.txt" ]; then
+          # Record the exact kernel symbol because the profiler can truncate its displayed name.
+          printf '\nGPUscout kernel: %s\n' "${kernel_symbols[$kernel]}" >> "${output_file}.txt" || exit 1
         fi
       done
       cd .. || exit
@@ -552,7 +634,7 @@ echo "==========================================================================
       start_pcsampling=$(date +%s.%N)
       mkdir pc_samples
       # Collect pc sampling data with the command from the docs - 128 cycles because nvidia version uses the same amount
-      rocprof-compute profile -n pc_test -b 21 --no-roof --pc-sampling-method stochastic --pc-sampling-interval 128 -VVV -- "$executable" "$args"
+      rocprof-compute profile -n pc_test -b 21 --no-roof --pc-sampling-method stochastic --pc-sampling-interval 128 -VVV -- "$executable" "${workload_args[@]}"
       mv "workloads" "pc_samples/workloads"
       cd pc_samples || exit
 
