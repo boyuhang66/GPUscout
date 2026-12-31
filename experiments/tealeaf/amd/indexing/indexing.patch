@@ -1,0 +1,132 @@
+--- a/src/hip/cg.cpp
++++ b/src/hip/cg.cpp
+@@ -54,57 +54,66 @@
+   reduce<double, BLOCK_SIZE / 2>::run(rro_shared, rro, SUM);
+ }
+ 
++
++__device__ inline void cg_block_sum(double *a, double *out, int tid, int bid) {
++  static_assert((BLOCK_SIZE & (BLOCK_SIZE-1)) == 0, "power of two required");
++  #pragma unroll
++  for (int step = BLOCK_SIZE / 2; step; step >>= 1) {
++    __syncthreads();
++    if (tid < step) a[tid] += a[tid + step];
++  }
++  if (tid == 0) out[bid] = a[0];
++}
++
+ __global__ void cg_calc_w(const int x_inner, const int y_inner, const int halo_depth, const double *kx, const double *ky, const double *p,
+                           double *w, double *pw) {
+-  const int gid = threadIdx.x + blockIdx.x * blockDim.x;
++  const int col = blockIdx.x * blockDim.x + threadIdx.x;
++  const int row = blockIdx.y * blockDim.y + threadIdx.y;
++  const int tid = threadIdx.x + threadIdx.y * blockDim.x;
++  const int bid = blockIdx.x + blockIdx.y * gridDim.x;
+   __shared__ double pw_shared[BLOCK_SIZE];
+-  pw_shared[threadIdx.x] = 0.0;
++  pw_shared[tid] = 0.0;
+ 
+-  if (gid < x_inner * y_inner) {
++  if (col < x_inner && row < y_inner) {
+     const int x = x_inner + 2 * halo_depth;
+-    const int col = gid % x_inner;
+-    const int row = gid / x_inner;
+-    const int off0 = halo_depth * (x + 1);
+-    const int index = off0 + col + row * x;
++    const int index = halo_depth * (x + 1) + col + row * x;
+ 
+     const double smvp = tealeaf_SMVP(p);
+     w[index] = smvp;
+-    pw_shared[threadIdx.x] = w[index] * p[index];
++    pw_shared[tid] = w[index] * p[index];
+   }
+ 
+-  reduce<double, BLOCK_SIZE / 2>::run(pw_shared, pw, SUM);
++  cg_block_sum(pw_shared, pw, tid, bid);
+ }
+ 
+ __global__ void cg_calc_ur(const int x_inner, const int y_inner, const int halo_depth, const double alpha, const double *p, const double *w,
+                            double *u, double *r, double *rrn) {
+-  const int gid = threadIdx.x + blockIdx.x * blockDim.x;
++  const int col = blockIdx.x * blockDim.x + threadIdx.x;
++  const int row = blockIdx.y * blockDim.y + threadIdx.y;
++  const int tid = threadIdx.x + threadIdx.y * blockDim.x;
++  const int bid = blockIdx.x + blockIdx.y * gridDim.x;
+   __shared__ double rrn_shared[BLOCK_SIZE];
+-  rrn_shared[threadIdx.x] = 0.0;
++  rrn_shared[tid] = 0.0;
+ 
+-  if (gid < x_inner * y_inner) {
++  if (col < x_inner && row < y_inner) {
+     const int x = x_inner + 2 * halo_depth;
+-    const int col = gid % x_inner;
+-    const int row = gid / x_inner;
+-    const int off0 = halo_depth * (x + 1);
+-    const int index = off0 + col + row * x;
++    const int index = halo_depth * (x + 1) + col + row * x;
+ 
+     u[index] += alpha * p[index];
+     r[index] -= alpha * w[index];
+-    rrn_shared[threadIdx.x] = r[index] * r[index];
++    rrn_shared[tid] = r[index] * r[index];
+   }
+ 
+-  reduce<double, BLOCK_SIZE / 2>::run(rrn_shared, rrn, SUM);
++  cg_block_sum(rrn_shared, rrn, tid, bid);
+ }
+ 
+ __global__ void cg_calc_p(const int x_inner, const int y_inner, const int halo_depth, const double beta, const double *r, double *p) {
+-  const int gid = threadIdx.x + blockIdx.x * blockDim.x;
+-  if (gid >= x_inner * y_inner) return;
++  const int col = blockIdx.x * blockDim.x + threadIdx.x;
++  const int row = blockIdx.y * blockDim.y + threadIdx.y;
++  if (col >= x_inner || row >= y_inner) return;
+ 
+   const int x = x_inner + 2 * halo_depth;
+-  const int col = gid % x_inner;
+-  const int row = gid / x_inner;
+-  const int off0 = halo_depth * (x + 1);
+-  const int index = off0 + col + row * x;
++  const int index = halo_depth * (x + 1) + col + row * x;
+ 
+   p[index] = r[index] + beta * p[index];
+ }
+@@ -138,7 +147,11 @@
+ void run_cg_calc_w(Chunk *chunk, Settings &settings, double *pw) {
+   KERNELS_START(2 * settings.halo_depth);
+ 
+-  cg_calc_w<<<num_blocks, BLOCK_SIZE>>>(x_inner, y_inner, settings.halo_depth, chunk->kx, chunk->ky, chunk->p, chunk->w,
++  static_assert(BLOCK_SIZE % 128 == 0, "block size");
++  const dim3 block(128, BLOCK_SIZE / 128);
++  const dim3 grid((x_inner + 127) / 128, (y_inner + block.y - 1) / block.y);
++  num_blocks = grid.x * grid.y;
++  cg_calc_w<<<grid, block>>>(x_inner, y_inner, settings.halo_depth, chunk->kx, chunk->ky, chunk->p, chunk->w,
+                                         chunk->ext->d_reduce_buffer);
+ 
+   sum_reduce_buffer(chunk->ext->d_reduce_buffer, pw, num_blocks);
+@@ -149,7 +162,11 @@
+ void run_cg_calc_ur(Chunk *chunk, Settings &settings, double alpha, double *rrn) {
+   KERNELS_START(2 * settings.halo_depth);
+ 
+-  cg_calc_ur<<<num_blocks, BLOCK_SIZE>>>(x_inner, y_inner, settings.halo_depth, alpha, chunk->p, chunk->w, chunk->u, chunk->r,
++  static_assert(BLOCK_SIZE % 128 == 0, "block size");
++  const dim3 block(128, BLOCK_SIZE / 128);
++  const dim3 grid((x_inner + 127) / 128, (y_inner + block.y - 1) / block.y);
++  num_blocks = grid.x * grid.y;
++  cg_calc_ur<<<grid, block>>>(x_inner, y_inner, settings.halo_depth, alpha, chunk->p, chunk->w, chunk->u, chunk->r,
+                                          chunk->ext->d_reduce_buffer);
+ 
+   sum_reduce_buffer(chunk->ext->d_reduce_buffer, rrn, num_blocks);
+@@ -160,7 +177,11 @@
+ void run_cg_calc_p(Chunk *chunk, Settings &settings, double beta) {
+   KERNELS_START(2 * settings.halo_depth);
+ 
+-  cg_calc_p<<<num_blocks, BLOCK_SIZE>>>(x_inner, y_inner, settings.halo_depth, beta, chunk->r, chunk->p);
++  static_assert(BLOCK_SIZE % 128 == 0, "block size");
++  const dim3 block(128, BLOCK_SIZE / 128);
++  const dim3 grid((x_inner + 127) / 128, (y_inner + block.y - 1) / block.y);
++  (void)num_blocks;
++  cg_calc_p<<<grid, block>>>(x_inner, y_inner, settings.halo_depth, beta, chunk->r, chunk->p);
+ 
+   KERNELS_END();
+ }

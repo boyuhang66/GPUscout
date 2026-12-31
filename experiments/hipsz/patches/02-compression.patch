@@ -1,0 +1,119 @@
+--- a/src/hipSZ_entry_3D_f64.hip
++++ b/src/hipSZ_entry_3D_f64.hip
+@@ -28,5 +28,5 @@
+     uint blockNum = dimzBlock * dimyBlock * dimxBlock;
+     int bsize = tblock_size;
+-    int gsize = (blockNum + bsize * block_per_thread - 1) / (bsize * block_per_thread);
++    int gsize = (blockNum + bsize * enc_tiles_f64_3d - 1) / (bsize * enc_tiles_f64_3d);
+     int cmpOffSize = gsize + 1;
+ 
+@@ -134,5 +134,5 @@
+     uint blockNum = dimzBlock * dimyBlock * dimxBlock;
+     int bsize = tblock_size;
+-    int gsize = (blockNum + bsize * block_per_thread - 1) / (bsize * block_per_thread);
++    int gsize = (blockNum + bsize * enc_tiles_f64_3d - 1) / (bsize * enc_tiles_f64_3d);
+     int cmpOffSize = gsize + 1;
+ 
+@@ -240,5 +240,5 @@
+     uint blockNum = dimzBlock * dimyBlock * dimxBlock;
+     int bsize = tblock_size;
+-    int gsize = (blockNum + bsize * block_per_thread - 1) / (bsize * block_per_thread);
++    int gsize = (blockNum + bsize * enc_tiles_f64_3d - 1) / (bsize * enc_tiles_f64_3d);
+     int cmpOffSize = gsize + 1;
+ 
+--- a/include/hipSZ/hipSZ_kernels_3D_f64.h
++++ b/include/hipSZ/hipSZ_kernels_3D_f64.h
+@@ -6,4 +6,13 @@
+ static const int tblock_size = 32; // Fixed to 32, cannot be modified.
+ static const int block_per_thread = 32;
++
++// Keep decoder grouping unchanged. Only the FP64 3D encoder uses this setting.
++// The launch grid and the per-thread buffers must use the same tile count.
++#ifndef HIPSZ_ENCODE_TILES_3D_F64
++#define HIPSZ_ENCODE_TILES_3D_F64 4
++#endif
++static constexpr int enc_tiles_f64_3d = HIPSZ_ENCODE_TILES_3D_F64;
++static_assert(enc_tiles_f64_3d >= 1 && enc_tiles_f64_3d <= 32,
++              "Expected 1 to 32 tiles per encoding thread");
+ 
+ __global__ void hipSZ_compress_kernel_3D_fixed_vec4_f64(const double* const __restrict__ oriData, unsigned char* const __restrict__ cmpData, volatile unsigned int* const __restrict__ cmpOffset, volatile unsigned int* const __restrict__ locOffset, volatile int* const __restrict__ flag, uint blockNum, const uint3 dims, const double eb);
+--- a/src/hipSZ_kernels_3D_f64.hip
++++ b/src/hipSZ_kernels_3D_f64.hip
+@@ -42,13 +42,13 @@
+     uint base_start_block_idx;
+     uint quant_chunk_idx;
+-    unsigned int absQuant[block_per_thread * 64];
+-    unsigned int sign_flag[block_per_thread * 2];
++    unsigned int absQuant[enc_tiles_f64_3d * 64];
++    unsigned int sign_flag[enc_tiles_f64_3d * 2];
+     int sign_ofs;
+-    unsigned char fixed_rate[block_per_thread];
++    unsigned char fixed_rate[enc_tiles_f64_3d];
+     unsigned int thread_ofs = 0;
+     uchar4 tmp_char1, tmp_char2;
+ 
+-    base_start_block_idx = warp * 32 * block_per_thread;
+-    for(uint j=0; j<block_per_thread; j++)
++    base_start_block_idx = warp * 32 * enc_tiles_f64_3d;
++    for(uint j=0; j<enc_tiles_f64_3d; j++)
+     {
+         uint block_idx = base_start_block_idx + j * 32 + lane; // Data block that is currently being processed
+@@ -215,5 +215,5 @@
+     unsigned int tmp_byte_ofs = 0;
+     unsigned int cur_byte_ofs = 0;
+-    for(uint j=0; j<block_per_thread; j++)
++    for(uint j=0; j<enc_tiles_f64_3d; j++)
+     {
+         uint block_idx = base_start_block_idx + j * 32 + lane; // Data block that is currently being processed
+@@ -593,13 +593,13 @@
+     uint base_start_block_idx;
+     uint quant_chunk_idx;
+-    unsigned int absQuant[block_per_thread * 64];
+-    unsigned int sign_flag[block_per_thread * 2];
++    unsigned int absQuant[enc_tiles_f64_3d * 64];
++    unsigned int sign_flag[enc_tiles_f64_3d * 2];
+     int sign_ofs;
+-    unsigned char fixed_rate[block_per_thread];
++    unsigned char fixed_rate[enc_tiles_f64_3d];
+     unsigned int thread_ofs = 0;
+     uchar4 tmp_char1, tmp_char2;
+ 
+-    base_start_block_idx = warp * 32 * block_per_thread;
+-    for(uint j=0; j<block_per_thread; j++)
++    base_start_block_idx = warp * 32 * enc_tiles_f64_3d;
++    for(uint j=0; j<enc_tiles_f64_3d; j++)
+     {
+         uint block_idx = base_start_block_idx + j * 32 + lane; // Data block that is currently being processed
+@@ -782,5 +782,5 @@
+     unsigned int tmp_byte_ofs = 0;
+     unsigned int cur_byte_ofs = 0;
+-    for(uint j=0; j<block_per_thread; j++)
++    for(uint j=0; j<enc_tiles_f64_3d; j++)
+     {
+         uint block_idx = base_start_block_idx + j * 32 + lane; // Data block that is currently being processed
+@@ -1177,13 +1177,13 @@
+     uint base_start_block_idx;
+     uint quant_chunk_idx;
+-    unsigned int absQuant[block_per_thread * 64];
+-    unsigned int sign_flag[block_per_thread * 2];
++    unsigned int absQuant[enc_tiles_f64_3d * 64];
++    unsigned int sign_flag[enc_tiles_f64_3d * 2];
+     int sign_ofs;
+-    unsigned char fixed_rate[block_per_thread];
++    unsigned char fixed_rate[enc_tiles_f64_3d];
+     unsigned int thread_ofs = 0;
+     uchar4 tmp_char1, tmp_char2;
+ 
+-    base_start_block_idx = warp * 32 * block_per_thread;
+-    for(uint j=0; j<block_per_thread; j++)
++    base_start_block_idx = warp * 32 * enc_tiles_f64_3d;
++    for(uint j=0; j<enc_tiles_f64_3d; j++)
+     {
+         uint block_idx = base_start_block_idx + j * 32 + lane; // Data block that is currently being processed
+@@ -1389,5 +1389,5 @@
+     unsigned int tmp_byte_ofs = 0;
+     unsigned int cur_byte_ofs = 0;
+-    for(uint j=0; j<block_per_thread; j++)
++    for(uint j=0; j<enc_tiles_f64_3d; j++)
+     {
+         int encoding_selection = fixed_rate[j] >> 7;

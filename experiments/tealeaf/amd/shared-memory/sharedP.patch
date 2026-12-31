@@ -1,0 +1,37 @@
+--- a/src/hip/cg.cpp
++++ b/src/hip/cg.cpp
+@@ -73,14 +73,32 @@
+   const int bid = blockIdx.x + blockIdx.y * gridDim.x;
+   __shared__ double pw_shared[BLOCK_SIZE];
+   pw_shared[tid] = 0.0;
++  // 128 x 8 interior, width-one halo. All threads reach the barrier.
++  static_assert(BLOCK_SIZE == 1024, "Expected HIP V1 128x8");
++  __shared__ double tile[10][130];
++  const int tx = threadIdx.x + 1, ty = threadIdx.y + 1;
++  const int pitch = x_inner + 2 * halo_depth;
++  if (col < x_inner && row < y_inner) {
++    const int g = (row+halo_depth)*pitch + col + halo_depth;
++    tile[ty][tx] = p[g];
++    if (tx == 1) tile[ty][0] = p[g-1];
++    if (tx == 128 || col+1 == x_inner) tile[ty][tx+1] = p[g+1];
++    if (ty == 1) tile[0][tx] = p[g-pitch];
++    if (ty == 8 || row+1 == y_inner) tile[ty+1][tx] = p[g+pitch];
++  }
++  __syncthreads();
++
+ 
+   if (col < x_inner && row < y_inner) {
+     const int x = x_inner + 2 * halo_depth;
+     const int index = halo_depth * (x + 1) + col + row * x;
+ 
+-    const double smvp = tealeaf_SMVP(p);
++    const double smvp =
++        (1.0 + (kx[index+1]+kx[index]) + (ky[index+x]+ky[index])) * tile[ty][tx]
++        - (kx[index+1]*tile[ty][tx+1] + kx[index]*tile[ty][tx-1])
++        - (ky[index+x]*tile[ty+1][tx] + ky[index]*tile[ty-1][tx]);
+     w[index] = smvp;
+-    pw_shared[tid] = w[index] * p[index];
++    pw_shared[tid] = w[index] * tile[ty][tx];
+   }
+ 
+   cg_block_sum(pw_shared, pw, tid, bid);

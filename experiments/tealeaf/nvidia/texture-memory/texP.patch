@@ -1,0 +1,54 @@
+--- a/src/cuda/cg.cpp
++++ b/src/cuda/cg.cpp
+@@ -63,7 +63,39 @@
+   if (tid == 0) out[bid] = a[0];
+ }
+ 
+-__global__ void cg_calc_w(const int x_inner, const int y_inner, const int halo_depth, const double *kx, const double *ky, const double *p,
++
++#include <cuda_runtime.h>
++#include <cstdio>
++#include <cstdlib>
++struct TeaFetch {
++  cudaTextureObject_t obj;
++  __device__ __forceinline__ double operator[](int i) const {
++    const int2 z = tex1Dfetch<int2>(obj, i);
++    return __hiloint2double(z.y,z.x);
++  }
++};
++struct TeaBinding {
++  double *ptr = nullptr;
++  cudaTextureObject_t obj = 0;
++  TeaFetch bind(double *v, size_t count) {
++    if (ptr && ptr != v) { std::fprintf(stderr,"Expected a single chunk\n"); std::abort(); }
++    if (!obj) {
++      cudaResourceDesc r = {};
++      r.resType = cudaResourceTypeLinear;
++      r.res.linear.devPtr = v;
++      r.res.linear.desc = cudaCreateChannelDesc<int2>();
++      r.res.linear.sizeInBytes = count * sizeof(double);
++      cudaTextureDesc t = {};
++      t.readMode = cudaReadModeElementType;
++      cudaError_t e = cudaCreateTextureObject(&obj,&r,&t,nullptr);
++      if (e != cudaSuccess) { std::fprintf(stderr,"%s\n",cudaGetErrorString(e)); std::abort(); }
++      ptr = v;
++    }
++    return TeaFetch{obj};
++  }
++  ~TeaBinding(){ if(obj) cudaDestroyTextureObject(obj); }
++};
++__global__ void cg_calc_w(const int x_inner, const int y_inner, const int halo_depth, const double *kx, const double *ky, TeaFetch p,
+                           double *w, double *pw) {
+   const int col = blockIdx.x * blockDim.x + threadIdx.x;
+   const int row = blockIdx.y * blockDim.y + threadIdx.y;
+@@ -149,7 +181,9 @@
+   const dim3 block(128, BLOCK_SIZE / 128);
+   const dim3 grid((x_inner + 127) / 128, (y_inner + block.y - 1) / block.y);
+   num_blocks = grid.x * grid.y;
+-  cg_calc_w<<<grid, block>>>(x_inner, y_inner, settings.halo_depth, chunk->kx, chunk->ky, chunk->p, chunk->w,
++  static TeaBinding tex_p;
++  const TeaFetch fetch_p = tex_p.bind(chunk->p, size_t(chunk->x)*chunk->y);
++  cg_calc_w<<<grid, block>>>(x_inner, y_inner, settings.halo_depth, chunk->kx, chunk->ky, fetch_p, chunk->w,
+                                         chunk->ext->d_reduce_buffer);
+ 
+   sum_reduce_buffer(chunk->ext->d_reduce_buffer, pw, num_blocks);

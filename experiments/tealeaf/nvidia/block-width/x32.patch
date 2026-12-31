@@ -1,0 +1,32 @@
+--- a/src/cuda/cg.cpp
++++ b/src/cuda/cg.cpp
+@@ -95,12 +95,11 @@
+ }
+ 
+ __global__ void cg_calc_p(const int x_inner, const int y_inner, const int halo_depth, const double beta, const double *r, double *p) {
+-  const int gid = threadIdx.x + blockIdx.x * blockDim.x;
+-  if (gid >= x_inner * y_inner) return;
++  const int col = blockIdx.x * blockDim.x + threadIdx.x;
++  const int row = blockIdx.y * blockDim.y + threadIdx.y;
++  if (col >= x_inner || row >= y_inner) return;
+ 
+   const int x = x_inner + 2 * halo_depth;
+-  const int col = gid % x_inner;
+-  const int row = gid / x_inner;
+   const int off0 = halo_depth * (x + 1);
+   const int index = off0 + col + row * x;
+ 
+@@ -158,7 +157,12 @@
+ void run_cg_calc_p(Chunk *chunk, Settings &settings, double beta) {
+   KERNELS_START(2 * settings.halo_depth);
+ 
+-  cg_calc_p<<<num_blocks, BLOCK_SIZE>>>(x_inner, y_inner, settings.halo_depth, beta, chunk->r, chunk->p);
++  static_assert(BLOCK_SIZE % 32 == 0, "Expected whole rows");
++  (void)num_blocks;
++  const dim3 block(32, BLOCK_SIZE / 32);
++  const dim3 grid((x_inner + block.x - 1) / block.x,
++                  (y_inner + block.y - 1) / block.y);
++  cg_calc_p<<<grid, block>>>(x_inner, y_inner, settings.halo_depth, beta, chunk->r, chunk->p);
+ 
+   KERNELS_END();
+ }

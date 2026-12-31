@@ -1,0 +1,402 @@
+diff --git a/src/hipSZ_kernels_3D_f64.hip b/src/hipSZ_kernels_3D_f64.hip
+index 5f1694a..d9e50ea 100644
+--- a/src/hipSZ_kernels_3D_f64.hip
++++ b/src/hipSZ_kernels_3D_f64.hip
+@@ -359,7 +359,6 @@ __global__ void hipSZ_decompress_kernel_3D_fixed_vec4_f64(double* const __restri
+     __syncthreads();
+ 
+     uint base_start_block_idx;
+-    int absQuant[64];
+     int sign_ofs;
+     unsigned char fixed_rate[block_per_thread];
+     unsigned int thread_ofs = 0;
+@@ -497,125 +496,67 @@ __global__ void hipSZ_decompress_kernel_3D_fixed_vec4_f64(double* const __restri
+                            (0x000000ff & tmp_char2.w);
+             cmp_byte_ofs+=8;
+ 
+-            for(uint i=0; i<64; i++) absQuant[i] = 0;
+-            for(uint i=0; i<fixed_rate[j]; i++)
++            // Decode and write two z slices before reusing the 32 magnitudes.
++            #pragma unroll 1
++            for(uint halfTile = 0; halfTile < 2; ++halfTile)
+             {
+-                tmp_char1 = reinterpret_cast<const uchar4*>(cmpData)[cmp_byte_ofs/4];
+-                tmp_char2 = reinterpret_cast<const uchar4*>(cmpData)[cmp_byte_ofs/4+1];
+-                cmp_byte_ofs+=8;
+-
+-                absQuant[0] |= ((tmp_char1.x >> 7) & 0x00000001) << i;
+-                absQuant[1] |= ((tmp_char1.x >> 6) & 0x00000001) << i;
+-                absQuant[2] |= ((tmp_char1.x >> 5) & 0x00000001) << i;
+-                absQuant[3] |= ((tmp_char1.x >> 4) & 0x00000001) << i;
+-                absQuant[4] |= ((tmp_char1.x >> 3) & 0x00000001) << i;
+-                absQuant[5] |= ((tmp_char1.x >> 2) & 0x00000001) << i;
+-                absQuant[6] |= ((tmp_char1.x >> 1) & 0x00000001) << i;
+-                absQuant[7] |= ((tmp_char1.x >> 0) & 0x00000001) << i;
+-
+-                absQuant[8] |= ((tmp_char1.y >> 7) & 0x00000001) << i;
+-                absQuant[9] |= ((tmp_char1.y >> 6) & 0x00000001) << i;
+-                absQuant[10] |= ((tmp_char1.y >> 5) & 0x00000001) << i;
+-                absQuant[11] |= ((tmp_char1.y >> 4) & 0x00000001) << i;
+-                absQuant[12] |= ((tmp_char1.y >> 3) & 0x00000001) << i;
+-                absQuant[13] |= ((tmp_char1.y >> 2) & 0x00000001) << i;
+-                absQuant[14] |= ((tmp_char1.y >> 1) & 0x00000001) << i;
+-                absQuant[15] |= ((tmp_char1.y >> 0) & 0x00000001) << i;
+-
+-                absQuant[16] |= ((tmp_char1.z >> 7) & 0x00000001) << i;
+-                absQuant[17] |= ((tmp_char1.z >> 6) & 0x00000001) << i;
+-                absQuant[18] |= ((tmp_char1.z >> 5) & 0x00000001) << i;
+-                absQuant[19] |= ((tmp_char1.z >> 4) & 0x00000001) << i;
+-                absQuant[20] |= ((tmp_char1.z >> 3) & 0x00000001) << i;
+-                absQuant[21] |= ((tmp_char1.z >> 2) & 0x00000001) << i;
+-                absQuant[22] |= ((tmp_char1.z >> 1) & 0x00000001) << i;
+-                absQuant[23] |= ((tmp_char1.z >> 0) & 0x00000001) << i;
+-
+-                absQuant[24] |= ((tmp_char1.w >> 7) & 0x00000001) << i;
+-                absQuant[25] |= ((tmp_char1.w >> 6) & 0x00000001) << i;
+-                absQuant[26] |= ((tmp_char1.w >> 5) & 0x00000001) << i;
+-                absQuant[27] |= ((tmp_char1.w >> 4) & 0x00000001) << i;
+-                absQuant[28] |= ((tmp_char1.w >> 3) & 0x00000001) << i;
+-                absQuant[29] |= ((tmp_char1.w >> 2) & 0x00000001) << i;
+-                absQuant[30] |= ((tmp_char1.w >> 1) & 0x00000001) << i;
+-                absQuant[31] |= ((tmp_char1.w >> 0) & 0x00000001) << i;
+-
+-                absQuant[32] |= ((tmp_char2.x >> 7) & 0x00000001) << i;
+-                absQuant[33] |= ((tmp_char2.x >> 6) & 0x00000001) << i;
+-                absQuant[34] |= ((tmp_char2.x >> 5) & 0x00000001) << i;
+-                absQuant[35] |= ((tmp_char2.x >> 4) & 0x00000001) << i;
+-                absQuant[36] |= ((tmp_char2.x >> 3) & 0x00000001) << i;
+-                absQuant[37] |= ((tmp_char2.x >> 2) & 0x00000001) << i;
+-                absQuant[38] |= ((tmp_char2.x >> 1) & 0x00000001) << i;
+-                absQuant[39] |= ((tmp_char2.x >> 0) & 0x00000001) << i;
+-
+-                absQuant[40] |= ((tmp_char2.y >> 7) & 0x00000001) << i;
+-                absQuant[41] |= ((tmp_char2.y >> 6) & 0x00000001) << i;
+-                absQuant[42] |= ((tmp_char2.y >> 5) & 0x00000001) << i;
+-                absQuant[43] |= ((tmp_char2.y >> 4) & 0x00000001) << i;
+-                absQuant[44] |= ((tmp_char2.y >> 3) & 0x00000001) << i;
+-                absQuant[45] |= ((tmp_char2.y >> 2) & 0x00000001) << i;
+-                absQuant[46] |= ((tmp_char2.y >> 1) & 0x00000001) << i;
+-                absQuant[47] |= ((tmp_char2.y >> 0) & 0x00000001) << i;
+-
+-                absQuant[48] |= ((tmp_char2.z >> 7) & 0x00000001) << i;
+-                absQuant[49] |= ((tmp_char2.z >> 6) & 0x00000001) << i;
+-                absQuant[50] |= ((tmp_char2.z >> 5) & 0x00000001) << i;
+-                absQuant[51] |= ((tmp_char2.z >> 4) & 0x00000001) << i;
+-                absQuant[52] |= ((tmp_char2.z >> 3) & 0x00000001) << i;
+-                absQuant[53] |= ((tmp_char2.z >> 2) & 0x00000001) << i;
+-                absQuant[54] |= ((tmp_char2.z >> 1) & 0x00000001) << i;
+-                absQuant[55] |= ((tmp_char2.z >> 0) & 0x00000001) << i;
+-
+-                absQuant[56] |= ((tmp_char2.w >> 7) & 0x00000001) << i;
+-                absQuant[57] |= ((tmp_char2.w >> 6) & 0x00000001) << i;
+-                absQuant[58] |= ((tmp_char2.w >> 5) & 0x00000001) << i;
+-                absQuant[59] |= ((tmp_char2.w >> 4) & 0x00000001) << i;
+-                absQuant[60] |= ((tmp_char2.w >> 3) & 0x00000001) << i;
+-                absQuant[61] |= ((tmp_char2.w >> 2) & 0x00000001) << i;
+-                absQuant[62] |= ((tmp_char2.w >> 1) & 0x00000001) << i;
+-                absQuant[63] |= ((tmp_char2.w >> 0) & 0x00000001) << i;
+-            }
+-
+-            int currQuant;
+-            for(uint i=0; i<4; i++)
+-            {
+-                uint data_idx_z = block_idx_z * 4 + i;
+-
+-                if(data_idx_z < dims.z)
++                int absQuant[32] = {};
++                for(uint i = 0; i < fixed_rate[j]; ++i)
+                 {
+-                    for(uint k=0; k<4; k++)
++                    // Every bit plane interleaves two groups of 32 values.
++                    const uchar4 bits = reinterpret_cast<const uchar4*>(cmpData)[cmp_byte_ofs/4 + 2*i + halfTile];
++                    #pragma unroll
++                    for(uint b = 0; b < 8; ++b)
+                     {
+-                        uint data_idx_y = block_idx_y * 4 + k;
+-                        uint block_ofs = i * 16 + k * 4;
++                        absQuant[b]      |= ((bits.x >> (7-b)) & 1u) << i;
++                        absQuant[b + 8]  |= ((bits.y >> (7-b)) & 1u) << i;
++                        absQuant[b + 16] |= ((bits.z >> (7-b)) & 1u) << i;
++                        absQuant[b + 24] |= ((bits.w >> (7-b)) & 1u) << i;
++                    }
++                }
+ 
+-                        if(data_idx_y < dims.y)
++                int currQuant;
++                #pragma unroll
++                for(uint z = 0; z < 2; ++z)
++                {
++                    const uint i = 2 * halfTile + z;
++                    uint data_idx_z = block_idx_z * 4 + i;
++
++                    if(data_idx_z < dims.z)
++                    {
++                        for(uint k=0; k<4; k++)
+                         {
+-                            uint data_idx_x = block_idx_x * 4;
+-                            uint data_idx = data_idx_z * dims.y * dims.x + data_idx_y * dims.x + data_idx_x;
+-                            double4 dec_buffer;
++                            uint data_idx_y = block_idx_y * 4 + k;
++                            uint block_ofs = z * 16 + k * 4;
+ 
+-                            sign_ofs = block_ofs % 32;
+-                            currQuant = sign_flag[i/2] & (1 << (31 - sign_ofs)) ? absQuant[block_ofs] * -1 : absQuant[block_ofs];
+-                            dec_buffer.x = currQuant * eb * 2;
++                            if(data_idx_y < dims.y)
++                            {
++                                uint data_idx_x = block_idx_x * 4;
++                                uint data_idx = data_idx_z * dims.y * dims.x + data_idx_y * dims.x + data_idx_x;
++                                double4 dec_buffer;
+ 
+-                            sign_ofs = (block_ofs + 1) % 32;
+-                            currQuant = sign_flag[i/2] & (1 << (31 - sign_ofs)) ? absQuant[block_ofs+1] * -1 : absQuant[block_ofs+1];
+-                            dec_buffer.y = currQuant * eb * 2;
++                                sign_ofs = block_ofs % 32;
++                                currQuant = sign_flag[halfTile] & (1 << (31 - sign_ofs)) ? absQuant[block_ofs] * -1 : absQuant[block_ofs];
++                                dec_buffer.x = currQuant * eb * 2;
+ 
+-                            sign_ofs = (block_ofs + 2) % 32;
+-                            currQuant = sign_flag[i/2] & (1 << (31 - sign_ofs)) ? absQuant[block_ofs+2] * -1 : absQuant[block_ofs+2];
+-                            dec_buffer.z = currQuant * eb * 2;
++                                sign_ofs = (block_ofs + 1) % 32;
++                                currQuant = sign_flag[halfTile] & (1 << (31 - sign_ofs)) ? absQuant[block_ofs+1] * -1 : absQuant[block_ofs+1];
++                                dec_buffer.y = currQuant * eb * 2;
+ 
+-                            sign_ofs = (block_ofs + 3) % 32;
+-                            currQuant = sign_flag[i/2] & (1 << (31 - sign_ofs)) ? absQuant[block_ofs+3] * -1 : absQuant[block_ofs+3];
+-                            dec_buffer.w = currQuant * eb * 2;
+-                            
+-                            reinterpret_cast<double4*>(decData)[data_idx/4] = dec_buffer;
++                                sign_ofs = (block_ofs + 2) % 32;
++                                currQuant = sign_flag[halfTile] & (1 << (31 - sign_ofs)) ? absQuant[block_ofs+2] * -1 : absQuant[block_ofs+2];
++                                dec_buffer.z = currQuant * eb * 2;
++
++                                sign_ofs = (block_ofs + 3) % 32;
++                                currQuant = sign_flag[halfTile] & (1 << (31 - sign_ofs)) ? absQuant[block_ofs+3] * -1 : absQuant[block_ofs+3];
++                                dec_buffer.w = currQuant * eb * 2;
++
++                                reinterpret_cast<double4*>(decData)[data_idx/4] = dec_buffer;
++                            }
+                         }
+                     }
+                 }
+-            } 
++            }
+         }
+ 
+         cur_byte_ofs += __shfl_sync(0x00000000ffffffffULL, tmp_byte_ofs, 31, 32);
+@@ -985,7 +926,6 @@ __global__ void hipSZ_decompress_kernel_3D_plain_vec4_f64(double* const __restri
+     __syncthreads();
+ 
+     uint base_start_block_idx;
+-    int absQuant[64];
+     int sign_ofs;
+     unsigned char fixed_rate[block_per_thread];
+     unsigned int thread_ofs = 0;
+@@ -1123,141 +1063,84 @@ __global__ void hipSZ_decompress_kernel_3D_plain_vec4_f64(double* const __restri
+                            (0x000000ff & tmp_char2.w);
+             cmp_byte_ofs+=8;
+ 
+-            for(uint i=0; i<64; i++) absQuant[i] = 0;
+-            for(uint i=0; i<fixed_rate[j]; i++)
+-            {
+-                tmp_char1 = reinterpret_cast<const uchar4*>(cmpData)[cmp_byte_ofs/4];
+-                tmp_char2 = reinterpret_cast<const uchar4*>(cmpData)[cmp_byte_ofs/4+1];
+-                cmp_byte_ofs+=8;
+-
+-                absQuant[0] |= ((tmp_char1.x >> 7) & 0x00000001) << i;
+-                absQuant[1] |= ((tmp_char1.x >> 6) & 0x00000001) << i;
+-                absQuant[2] |= ((tmp_char1.x >> 5) & 0x00000001) << i;
+-                absQuant[3] |= ((tmp_char1.x >> 4) & 0x00000001) << i;
+-                absQuant[4] |= ((tmp_char1.x >> 3) & 0x00000001) << i;
+-                absQuant[5] |= ((tmp_char1.x >> 2) & 0x00000001) << i;
+-                absQuant[6] |= ((tmp_char1.x >> 1) & 0x00000001) << i;
+-                absQuant[7] |= ((tmp_char1.x >> 0) & 0x00000001) << i;
+-
+-                absQuant[8] |= ((tmp_char1.y >> 7) & 0x00000001) << i;
+-                absQuant[9] |= ((tmp_char1.y >> 6) & 0x00000001) << i;
+-                absQuant[10] |= ((tmp_char1.y >> 5) & 0x00000001) << i;
+-                absQuant[11] |= ((tmp_char1.y >> 4) & 0x00000001) << i;
+-                absQuant[12] |= ((tmp_char1.y >> 3) & 0x00000001) << i;
+-                absQuant[13] |= ((tmp_char1.y >> 2) & 0x00000001) << i;
+-                absQuant[14] |= ((tmp_char1.y >> 1) & 0x00000001) << i;
+-                absQuant[15] |= ((tmp_char1.y >> 0) & 0x00000001) << i;
+-
+-                absQuant[16] |= ((tmp_char1.z >> 7) & 0x00000001) << i;
+-                absQuant[17] |= ((tmp_char1.z >> 6) & 0x00000001) << i;
+-                absQuant[18] |= ((tmp_char1.z >> 5) & 0x00000001) << i;
+-                absQuant[19] |= ((tmp_char1.z >> 4) & 0x00000001) << i;
+-                absQuant[20] |= ((tmp_char1.z >> 3) & 0x00000001) << i;
+-                absQuant[21] |= ((tmp_char1.z >> 2) & 0x00000001) << i;
+-                absQuant[22] |= ((tmp_char1.z >> 1) & 0x00000001) << i;
+-                absQuant[23] |= ((tmp_char1.z >> 0) & 0x00000001) << i;
+-
+-                absQuant[24] |= ((tmp_char1.w >> 7) & 0x00000001) << i;
+-                absQuant[25] |= ((tmp_char1.w >> 6) & 0x00000001) << i;
+-                absQuant[26] |= ((tmp_char1.w >> 5) & 0x00000001) << i;
+-                absQuant[27] |= ((tmp_char1.w >> 4) & 0x00000001) << i;
+-                absQuant[28] |= ((tmp_char1.w >> 3) & 0x00000001) << i;
+-                absQuant[29] |= ((tmp_char1.w >> 2) & 0x00000001) << i;
+-                absQuant[30] |= ((tmp_char1.w >> 1) & 0x00000001) << i;
+-                absQuant[31] |= ((tmp_char1.w >> 0) & 0x00000001) << i;
+-
+-                absQuant[32] |= ((tmp_char2.x >> 7) & 0x00000001) << i;
+-                absQuant[33] |= ((tmp_char2.x >> 6) & 0x00000001) << i;
+-                absQuant[34] |= ((tmp_char2.x >> 5) & 0x00000001) << i;
+-                absQuant[35] |= ((tmp_char2.x >> 4) & 0x00000001) << i;
+-                absQuant[36] |= ((tmp_char2.x >> 3) & 0x00000001) << i;
+-                absQuant[37] |= ((tmp_char2.x >> 2) & 0x00000001) << i;
+-                absQuant[38] |= ((tmp_char2.x >> 1) & 0x00000001) << i;
+-                absQuant[39] |= ((tmp_char2.x >> 0) & 0x00000001) << i;
+-
+-                absQuant[40] |= ((tmp_char2.y >> 7) & 0x00000001) << i;
+-                absQuant[41] |= ((tmp_char2.y >> 6) & 0x00000001) << i;
+-                absQuant[42] |= ((tmp_char2.y >> 5) & 0x00000001) << i;
+-                absQuant[43] |= ((tmp_char2.y >> 4) & 0x00000001) << i;
+-                absQuant[44] |= ((tmp_char2.y >> 3) & 0x00000001) << i;
+-                absQuant[45] |= ((tmp_char2.y >> 2) & 0x00000001) << i;
+-                absQuant[46] |= ((tmp_char2.y >> 1) & 0x00000001) << i;
+-                absQuant[47] |= ((tmp_char2.y >> 0) & 0x00000001) << i;
+-
+-                absQuant[48] |= ((tmp_char2.z >> 7) & 0x00000001) << i;
+-                absQuant[49] |= ((tmp_char2.z >> 6) & 0x00000001) << i;
+-                absQuant[50] |= ((tmp_char2.z >> 5) & 0x00000001) << i;
+-                absQuant[51] |= ((tmp_char2.z >> 4) & 0x00000001) << i;
+-                absQuant[52] |= ((tmp_char2.z >> 3) & 0x00000001) << i;
+-                absQuant[53] |= ((tmp_char2.z >> 2) & 0x00000001) << i;
+-                absQuant[54] |= ((tmp_char2.z >> 1) & 0x00000001) << i;
+-                absQuant[55] |= ((tmp_char2.z >> 0) & 0x00000001) << i;
+-
+-                absQuant[56] |= ((tmp_char2.w >> 7) & 0x00000001) << i;
+-                absQuant[57] |= ((tmp_char2.w >> 6) & 0x00000001) << i;
+-                absQuant[58] |= ((tmp_char2.w >> 5) & 0x00000001) << i;
+-                absQuant[59] |= ((tmp_char2.w >> 4) & 0x00000001) << i;
+-                absQuant[60] |= ((tmp_char2.w >> 3) & 0x00000001) << i;
+-                absQuant[61] |= ((tmp_char2.w >> 2) & 0x00000001) << i;
+-                absQuant[62] |= ((tmp_char2.w >> 1) & 0x00000001) << i;
+-                absQuant[63] |= ((tmp_char2.w >> 0) & 0x00000001) << i;
+-            }
+-
+-            int currQuant, lorenQuant;
++            // Decode two z slices at a time to keep only 32 magnitudes live.
++            // Carry the z predictor across both halves of the tile.
+             int prevQuant_z = 0;
+-            for(uint i=0; i<4; i++)
++            #pragma unroll 1
++            for(uint halfTile = 0; halfTile < 2; ++halfTile)
+             {
+-                uint data_idx_z = block_idx_z * 4 + i;
+-                int prevQuant_y = 0;
+-
+-                if(data_idx_z < dims.z)
++                int absQuant[32] = {};
++                for(uint i = 0; i < fixed_rate[j]; ++i)
+                 {
+-                    for(uint k=0; k<4; k++)
++                    // Every bit plane interleaves two groups of 32 values.
++                    const uchar4 bits = reinterpret_cast<const uchar4*>(cmpData)[cmp_byte_ofs/4 + 2*i + halfTile];
++                    #pragma unroll
++                    for(uint b = 0; b < 8; ++b)
+                     {
+-                        uint data_idx_y = block_idx_y * 4 + k;
+-                        uint block_ofs = i * 16 + k * 4;
+-                        int prevQuant_x = 0;
++                        absQuant[b]      |= ((bits.x >> (7-b)) & 1u) << i;
++                        absQuant[b + 8]  |= ((bits.y >> (7-b)) & 1u) << i;
++                        absQuant[b + 16] |= ((bits.z >> (7-b)) & 1u) << i;
++                        absQuant[b + 24] |= ((bits.w >> (7-b)) & 1u) << i;
++                    }
++                }
+ 
+-                        if(data_idx_y < dims.y)
++                int currQuant, lorenQuant;
++                #pragma unroll
++                for(uint z = 0; z < 2; ++z)
++                {
++                    const uint i = 2 * halfTile + z;
++                    uint data_idx_z = block_idx_z * 4 + i;
++                    int prevQuant_y = 0;
++
++                    if(data_idx_z < dims.z)
++                    {
++                        for(uint k=0; k<4; k++)
+                         {
+-                            uint data_idx_x = block_idx_x * 4;
+-                            uint data_idx = data_idx_z * dims.y * dims.x + data_idx_y * dims.x + data_idx_x;
+-                            double4 dec_buffer;
++                            uint data_idx_y = block_idx_y * 4 + k;
++                            uint block_ofs = z * 16 + k * 4;
++                            int prevQuant_x = 0;
+ 
+-                            sign_ofs = block_ofs % 32;
+-                            lorenQuant = sign_flag[i/2] & (1 << (31 - sign_ofs)) ? absQuant[block_ofs] * -1 : absQuant[block_ofs];
+-                            if(k) currQuant = lorenQuant + prevQuant_y; // Y-de-delta
+-                            else { 
+-                                currQuant = lorenQuant + prevQuant_z;   // Z-de-delta
+-                                prevQuant_z = currQuant;
+-                            }
+-                            prevQuant_y = currQuant;
+-                            prevQuant_x = currQuant;
+-                            dec_buffer.x = currQuant * eb * 2;
++                            if(data_idx_y < dims.y)
++                            {
++                                uint data_idx_x = block_idx_x * 4;
++                                uint data_idx = data_idx_z * dims.y * dims.x + data_idx_y * dims.x + data_idx_x;
++                                double4 dec_buffer;
+ 
+-                            sign_ofs = (block_ofs + 1) % 32;
+-                            lorenQuant = sign_flag[i/2] & (1 << (31 - sign_ofs)) ? absQuant[block_ofs+1] * -1 : absQuant[block_ofs+1];
+-                            currQuant = lorenQuant + prevQuant_x;
+-                            prevQuant_x = currQuant;
+-                            dec_buffer.y = currQuant * eb * 2;
++                                sign_ofs = block_ofs % 32;
++                                lorenQuant = sign_flag[halfTile] & (1 << (31 - sign_ofs)) ? absQuant[block_ofs] * -1 : absQuant[block_ofs];
++                                if(k) currQuant = lorenQuant + prevQuant_y; // Y-de-delta
++                                else {
++                                    currQuant = lorenQuant + prevQuant_z;   // Z-de-delta
++                                    prevQuant_z = currQuant;
++                                }
++                                prevQuant_y = currQuant;
++                                prevQuant_x = currQuant;
++                                dec_buffer.x = currQuant * eb * 2;
+ 
+-                            sign_ofs = (block_ofs + 2) % 32;
+-                            lorenQuant = sign_flag[i/2] & (1 << (31 - sign_ofs)) ? absQuant[block_ofs+2] * -1 : absQuant[block_ofs+2];
+-                            currQuant = lorenQuant + prevQuant_x;
+-                            prevQuant_x = currQuant;
+-                            dec_buffer.z = currQuant * eb * 2;
++                                sign_ofs = (block_ofs + 1) % 32;
++                                lorenQuant = sign_flag[halfTile] & (1 << (31 - sign_ofs)) ? absQuant[block_ofs+1] * -1 : absQuant[block_ofs+1];
++                                currQuant = lorenQuant + prevQuant_x;
++                                prevQuant_x = currQuant;
++                                dec_buffer.y = currQuant * eb * 2;
+ 
+-                            sign_ofs = (block_ofs + 3) % 32;
+-                            lorenQuant = sign_flag[i/2] & (1 << (31 - sign_ofs)) ? absQuant[block_ofs+3] * -1 : absQuant[block_ofs+3];
+-                            currQuant = lorenQuant + prevQuant_x;
+-                            prevQuant_x = currQuant;
+-                            dec_buffer.w = currQuant * eb * 2;
+-                            
+-                            reinterpret_cast<double4*>(decData)[data_idx/4] = dec_buffer;
++                                sign_ofs = (block_ofs + 2) % 32;
++                                lorenQuant = sign_flag[halfTile] & (1 << (31 - sign_ofs)) ? absQuant[block_ofs+2] * -1 : absQuant[block_ofs+2];
++                                currQuant = lorenQuant + prevQuant_x;
++                                prevQuant_x = currQuant;
++                                dec_buffer.z = currQuant * eb * 2;
++
++                                sign_ofs = (block_ofs + 3) % 32;
++                                lorenQuant = sign_flag[halfTile] & (1 << (31 - sign_ofs)) ? absQuant[block_ofs+3] * -1 : absQuant[block_ofs+3];
++                                currQuant = lorenQuant + prevQuant_x;
++                                prevQuant_x = currQuant;
++                                dec_buffer.w = currQuant * eb * 2;
++
++                                reinterpret_cast<double4*>(decData)[data_idx/4] = dec_buffer;
++                            }
+                         }
+                     }
+                 }
+-            } 
++            }
+         }
+ 
+         cur_byte_ofs += __shfl_sync(0x00000000ffffffffULL, tmp_byte_ofs, 31, 32);
